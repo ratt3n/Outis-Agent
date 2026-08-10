@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Authorized SRC Agent</title>
+  <style>
+    :root { color-scheme: dark; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    body { margin: 0; background: #10151d; color: #e7edf5; }
+    main { max-width: 1180px; margin: 0 auto; padding: 24px; }
+    h1 { font-size: 22px; margin: 0 0 18px; }
+    .grid { display: grid; grid-template-columns: 300px 1fr; gap: 16px; }
+    section { border: 1px solid #2b394b; border-radius: 8px; padding: 14px; background: #151d28; }
+    label { display: block; margin: 10px 0 4px; color: #9eb0c7; font-size: 12px; }
+    input, select, textarea, button { width: 100%; box-sizing: border-box; border: 1px solid #41526a; border-radius: 5px; padding: 8px; background: #0d131b; color: inherit; }
+    textarea { min-height: 90px; resize: vertical; }
+    button { margin-top: 10px; cursor: pointer; background: #1b6bd1; border-color: #3789ef; }
+    button.secondary { background: #263243; border-color: #53647b; }
+    pre { margin: 0; white-space: pre-wrap; overflow: auto; max-height: 560px; font-size: 12px; }
+    #dialogue { min-height: 120px; max-height: 260px; overflow: auto; }
+    .message { margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: #0d131b; white-space: pre-wrap; }
+    .message.user { border-left: 3px solid #3789ef; }
+    .message.agent { border-left: 3px solid #43b581; }
+    #status { color: #9eb0c7; min-height: 20px; }
+    .auth { border-color: #d18f38; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Authorized SRC Agent v0.1</h1>
+  <div class="grid">
+    <section>
+      <label for="target">精确域名</label>
+      <input id="target" placeholder="app.example.com">
+      <label for="identity">浏览器身份</label>
+      <select id="identity"><option>anonymous</option><option>account_a</option><option>account_b</option></select>
+      <label for="task">任务</label>
+      <textarea id="task" placeholder="请在授权范围内观察目标并记录候选"></textarea>
+      <button id="start">创建并运行</button>
+      <button id="stop" class="secondary">停止当前 Run</button>
+      <div id="status"></div>
+      <div id="authPanel" class="auth" hidden>
+        <label for="username">账号（可选）</label><input id="username">
+        <label for="password">密码（可选）</label><input id="password" type="password">
+        <label for="cookie">原始 Cookie header（可选）</label><textarea id="cookie"></textarea>
+        <label><input id="manual" type="checkbox" style="width:auto"> 我已在浏览器中手动登录</label>
+        <button id="submitAuth">提交认证并继续</button>
+      </div>
+    </section>
+    <section>
+      <h2>对话</h2>
+      <div id="dialogue"></div>
+      <h2>实时日志</h2>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</main>
+<script>
+  let runId = null, source = null;
+  const $ = id => document.getElementById(id);
+  const log = value => { $('log').textContent += value + "\n"; $('log').scrollTop = $('log').scrollHeight; };
+  const message = (role, value) => { const node = document.createElement('div'); node.className = 'message ' + (role === 'user' ? 'user' : 'agent'); node.textContent = value; $('dialogue').appendChild(node); $('dialogue').scrollTop = $('dialogue').scrollHeight; };
+  const status = value => { $('status').textContent = value; };
+  async function json(url, options) { const r = await fetch(url, options); const body = await r.json(); if (!r.ok) throw new Error(body.error || r.statusText); return body; }
+  function connectEvents() {
+    if (source) source.close();
+    source = new EventSource('/api/runs/' + runId + '/events');
+    const eventKinds = ['run.created','run.state','turn.state','message','tool.call','tool.result','auth.required','auth.saved','error','candidate','report'];
+    eventKinds.forEach(kind => source.addEventListener(kind, event => {
+      log(event.data);
+      const data = JSON.parse(event.data);
+      if (kind === 'message' && data.message) { message(data.data && data.data.role === 'user' ? 'user' : 'agent', data.message); }
+      if (kind === 'auth.required') { $('authPanel').hidden = false; status(data.message || '等待认证'); }
+    }));
+    source.onerror = () => status('事件流断开，刷新后可从历史事件继续');
+  }
+  $('start').onclick = async () => { try { const run = await json('/api/runs', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({target_host:$('target').value, identity:$('identity').value}) }); runId = run.id; connectEvents(); await json('/api/runs/'+runId+'/start', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({input:$('task').value}) }); status('运行中 '+runId); } catch (e) { status(e.message); } };
+  $('stop').onclick = async () => { if (!runId) return; try { await json('/api/runs/'+runId+'/stop', { method:'POST' }); status('已停止'); } catch (e) { status(e.message); } };
+  $('submitAuth').onclick = async () => { if (!runId) return; try { await json('/api/runs/'+runId+'/auth', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:$('username').value,password:$('password').value,cookie_header:$('cookie').value,manual_login:$('manual').checked}) }); $('password').value=''; $('cookie').value=''; $('authPanel').hidden=true; status('认证已提交，继续运行'); } catch (e) { status(e.message); } };
+</script>
+</body>
+</html>

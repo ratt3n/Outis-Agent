@@ -1,0 +1,11 @@
+model:
+  api_key_name: OPENAI_API_KEY
+  base_url: https://openrouter.ai/api/v1
+  model_name: tencent/hy3:floor
+  provider: openrouter
+  reasoning_effort: high
+
+agent:
+  max_iterations: 20
+
+workspace: .
