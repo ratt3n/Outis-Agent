@@ -15,6 +15,7 @@ type fakeBrowserSession struct {
 	credential       credentials.Credential
 	loggedIn         bool
 	navigateSnapshot BrowserSnapshot
+	snapshotResult   BrowserSnapshot
 }
 
 func (s *fakeBrowserSession) Navigate(context.Context, string) (BrowserSnapshot, error) {
@@ -25,6 +26,9 @@ func (s *fakeBrowserSession) Navigate(context.Context, string) (BrowserSnapshot,
 }
 
 func (s *fakeBrowserSession) Snapshot(context.Context) (BrowserSnapshot, error) {
+	if s.snapshotResult.URL != "" {
+		return s.snapshotResult, nil
+	}
 	return BrowserSnapshot{URL: "https://app.example.com/", Text: "dashboard"}, nil
 }
 
@@ -111,6 +115,26 @@ func TestBrowserProviderRejectsOutOfScopeNavigationRedirect(t *testing.T) {
 	_, err = findTool(t, got, "browser_navigate").(tool.InvokableTool).InvokableRun(context.Background(), `{"url":"https://app.example.com/start"}`)
 	if err == nil || !strings.Contains(err.Error(), "outside exact target host") {
 		t.Fatalf("navigate error = %v", err)
+	}
+}
+
+func TestBrowserProviderRechecksScopeAfterClickNavigation(t *testing.T) {
+	scope, err := domain.NewScope("app.example.com")
+	if err != nil {
+		t.Fatalf("NewScope: %v", err)
+	}
+	provider := NewBrowserProvider(map[domain.Identity]BrowserSession{
+		domain.IdentityAnonymous: &fakeBrowserSession{snapshotResult: BrowserSnapshot{URL: "https://evil.example/"}},
+	})
+	got, err := provider.Tools(context.Background(), RunContext{
+		RunID: "run-1", Identity: domain.IdentityAnonymous, Scope: scope,
+	})
+	if err != nil {
+		t.Fatalf("Tools: %v", err)
+	}
+	_, err = findTool(t, got, "browser_click").(tool.InvokableTool).InvokableRun(context.Background(), `{"selector":"#next"}`)
+	if err == nil || !strings.Contains(err.Error(), "outside exact target host") {
+		t.Fatalf("click scope error = %v", err)
 	}
 }
 

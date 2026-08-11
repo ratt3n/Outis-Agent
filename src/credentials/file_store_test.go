@@ -109,6 +109,23 @@ func TestFileStoreReturnsLatestReferencePerIdentity(t *testing.T) {
 	}
 }
 
+func TestFileStoreRejectsExistingInsecurePermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials.json")
+	store, err := NewFileStore(path)
+	if err != nil {
+		t.Fatalf("NewFileStore: %v", err)
+	}
+	if _, err := store.Save(domain.IdentityAccountA, Credential{CookieHeader: "session=value"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatalf("Chmod: %v", err)
+	}
+	if _, err := NewFileStore(path); err == nil {
+		t.Fatal("NewFileStore(insecure permissions) unexpectedly succeeded")
+	}
+}
+
 func TestRedactTextRemovesStoredPasswordAndCookie(t *testing.T) {
 	credential := Credential{Username: "alice", Password: "pass-value", CookieHeader: "session=cookie-value"}
 	got := RedactText("password=pass-value Cookie: session=cookie-value", credential)

@@ -12,7 +12,7 @@ go run ./src \
   --model openai/gpt-4o-mini
 ```
 
-打开 `http://127.0.0.1:8080/`，填写一个精确域名后创建 Run。默认数据目录由系统配置目录决定，也可以用 `--data-dir` 指定；凭据保存在该目录下的 `credentials.json`（权限 0600），报告保存在 `reports/<run-id>.json` 和 `reports/<run-id>.md`。
+打开 `http://127.0.0.1:8080/`，填写一个精确域名后创建 Run。服务只接受 loopback 监听地址；默认数据目录由系统配置目录决定，也可以用 `--data-dir` 指定；凭据保存在该目录下的 `credentials.json`（权限 0600，文件后端当前不加密），报告保存在 `reports/<run-id>.json` 和 `reports/<run-id>.md`。
 
 ## 认证
 
@@ -37,7 +37,7 @@ go run ./src --mcp-stdio browser-mcp \
   --mcp-tools browser_navigate,browser_snapshot
 ```
 
-`--mcp-tools` 为空时使用服务列出的全部工具；不传工具名时模型不会自行发现机器上的其他 MCP 服务。支持 SSE、Streamable HTTP 和 stdio 三种 MCP 传输。MCP 请求会附带当前 `run_id`、`identity` 和精确 `target_host` metadata，浏览器服务可据此选择独立 profile。具体浏览器供应商和 profile 生命周期仍由所接入的 MCP 服务负责；本仓库保留了 `BrowserSession` 接口，后续也可以直接注入 Playwright 等实现。
+`--mcp-tools` 必须显式填写 allowlist；这样模型不会自行发现服务列出的其他工具。支持 SSE、Streamable HTTP 和 stdio 三种 MCP 传输。MCP 请求会附带当前 `run_id`、`identity` 和精确 `target_host` metadata，并在 URL-shaped 参数进入远端服务前做 exact-host 校验。具体浏览器供应商和 profile 生命周期仍由所接入的 MCP 服务负责；本仓库保留了 `BrowserSession` 接口，后续也可以直接注入 Playwright 等实现。远端 MCP 服务仍需遵守该 metadata/profile 合同；v0.1 不把不受信任的公网 MCP 当作强隔离边界。
 
 ## 验证
 

@@ -106,15 +106,19 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	builder.eventSink = controller.EventSink()
+	builder.controller = controller
 	return &App{Controller: controller, Server: web.NewServer(controller), EventStore: eventStore}, nil
 }
 
 type runtimeBuilder struct {
-	mu       sync.Mutex
-	cfg      Config
-	registry *srctools.Registry
-	backend  filesystem.Backend
-	shell    filesystem.StreamingShell
+	mu         sync.Mutex
+	cfg        Config
+	registry   *srctools.Registry
+	backend    filesystem.Backend
+	shell      filesystem.StreamingShell
+	eventSink  domain.EventSink
+	controller *control.Controller
 }
 
 func (b *runtimeBuilder) build(ctx context.Context, run domain.Run) (*runtime.Runtime, error) {
@@ -144,13 +148,26 @@ func (b *runtimeBuilder) tools(ctx context.Context, run domain.Run) ([]tool.Base
 	if b == nil || b.registry == nil {
 		return nil, fmt.Errorf("tool registry is not configured")
 	}
+	eventSink := b.eventSink
+	if eventSink == nil {
+		eventSink = b.cfg.EventStore
+	}
 	toolValues, err := b.registry.Tools(ctx, srctools.RunContext{
 		RunID:         run.ID,
 		Identity:      run.Identity,
 		Scope:         run.Scope,
 		Credentials:   b.cfg.Credentials,
 		CredentialRef: credentials.CredentialRef(run.CredentialRef),
-		Events:        b.cfg.EventStore,
+		CredentialRefProvider: func() credentials.CredentialRef {
+			if b.controller != nil {
+				current, err := b.controller.GetRun(run.ID)
+				if err == nil {
+					return credentials.CredentialRef(current.CredentialRef)
+				}
+			}
+			return credentials.CredentialRef(run.CredentialRef)
+		},
+		Events: eventSink,
 	})
 	if err != nil {
 		return nil, err

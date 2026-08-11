@@ -95,6 +95,9 @@ func (p *BrowserProvider) Tools(ctx context.Context, run RunContext) ([]tool.Bas
 		if err := session.Click(ctx, args.Selector); err != nil {
 			return "", err
 		}
+		if err := validateCurrentBrowserScope(ctx, session, run.Scope); err != nil {
+			return "", err
+		}
 		if err := appendBrowserToolEvent(run, "browser_click", map[string]any{"selector": args.Selector}); err != nil {
 			return "", err
 		}
@@ -113,6 +116,9 @@ func (p *BrowserProvider) Tools(ctx context.Context, run RunContext) ([]tool.Bas
 		if err := session.Fill(ctx, args.Selector, args.Value); err != nil {
 			return "", err
 		}
+		if err := validateCurrentBrowserScope(ctx, session, run.Scope); err != nil {
+			return "", err
+		}
 		if err := appendBrowserToolEvent(run, "browser_fill", map[string]any{"selector": args.Selector}); err != nil {
 			return "", err
 		}
@@ -126,6 +132,9 @@ func (p *BrowserProvider) Tools(ctx context.Context, run RunContext) ([]tool.Bas
 			return "", fmt.Errorf("seconds must be between 0 and 120")
 		}
 		if err := session.Wait(ctx, args.Seconds); err != nil {
+			return "", err
+		}
+		if err := validateCurrentBrowserScope(ctx, session, run.Scope); err != nil {
 			return "", err
 		}
 		if err := appendBrowserToolEvent(run, "browser_wait", map[string]any{"seconds": args.Seconds}); err != nil {
@@ -153,7 +162,7 @@ func (p *BrowserProvider) Tools(ctx context.Context, run RunContext) ([]tool.Bas
 	login, err := inferBrowserTool("browser_login", "Use the saved credential for the current identity to log in; never put a password or Cookie header in tool arguments.", func(ctx context.Context, _ struct{}) (map[string]any, error) {
 		wasInterrupted, _, _ := tool.GetInterruptState[browserLoginState](ctx)
 		isTarget, hasResumeData, resume := authResumeFromContext(ctx)
-		credentialRef := run.CredentialRef
+		credentialRef := run.currentCredentialRef()
 		manualLogin := false
 		if wasInterrupted {
 			if !isTarget {
@@ -253,6 +262,12 @@ func validateBrowserSnapshot(scope domain.Scope, snapshot BrowserSnapshot, err e
 		snapshot.Text = snapshot.Text[:maxBrowserText] + "...[truncated]"
 	}
 	return snapshot, nil
+}
+
+func validateCurrentBrowserScope(ctx context.Context, session BrowserSession, scope domain.Scope) error {
+	snapshot, err := session.Snapshot(ctx)
+	_, err = validateBrowserSnapshot(scope, snapshot, err)
+	return err
 }
 
 func appendBrowserToolEvent(run RunContext, name string, data map[string]any) error {

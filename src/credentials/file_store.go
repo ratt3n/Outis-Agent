@@ -115,6 +115,14 @@ func (s *FileStore) Resolve(identity domain.Identity, ref CredentialRef) (Creden
 }
 
 func (s *FileStore) load() error {
+	info, statErr := os.Stat(s.path)
+	if statErr == nil {
+		if info.Mode().Perm()&0o077 != 0 {
+			return fmt.Errorf("credential store %q has insecure permissions %o; expected 600", s.path, info.Mode().Perm())
+		}
+	} else if !os.IsNotExist(statErr) {
+		return fmt.Errorf("stat credential store: %w", statErr)
+	}
 	data, err := os.ReadFile(s.path)
 	if os.IsNotExist(err) {
 		return nil

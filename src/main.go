@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -30,6 +31,9 @@ func main() {
 	mcpStdioArgs := flag.String("mcp-stdio-args", "", "MCP stdio 命令参数，以空格分隔")
 	mcpTools := flag.String("mcp-tools", "", "MCP 工具 allowlist，以逗号分隔；为空表示服务提供的全部工具")
 	flag.Parse()
+	if err := validateListenAddress(*address); err != nil {
+		log.Fatal(err)
+	}
 
 	credentialPath := filepath.Join(*dataDir, "credentials.json")
 	store, err := credentials.NewFileStore(credentialPath)
@@ -95,4 +99,19 @@ func defaultDataDir() string {
 		return filepath.Join(dir, "authorized-src-agent")
 	}
 	return filepath.Join(".", ".authorized-src-agent")
+}
+
+func validateListenAddress(address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("invalid listen address %q: %w", address, err)
+	}
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	ip := net.ParseIP(host)
+	if ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("listen address %q is not loopback; refusing to expose the local UI without authentication", address)
 }

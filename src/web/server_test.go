@@ -86,9 +86,13 @@ func TestServerSSEReplaysOrderedEvents(t *testing.T) {
 
 func TestServerRejectsUnknownAuthAndStopRuns(t *testing.T) {
 	server, _ := newTestServer(t)
-	for _, suffix := range []string{"auth", "stop"} {
+	for _, suffix := range []string{"auth", "input", "stop"} {
 		response := httptest.NewRecorder()
-		server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/runs/missing/"+suffix, strings.NewReader(`{"password":"secret"}`)))
+		body := `{"password":"secret"}`
+		if suffix == "input" {
+			body = `{"input":"secret"}`
+		}
+		server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/runs/missing/"+suffix, strings.NewReader(body)))
 		data, _ := io.ReadAll(response.Result().Body)
 		if response.Code != http.StatusNotFound {
 			t.Fatalf("%s status = %d", suffix, response.Code)

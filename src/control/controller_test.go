@@ -213,6 +213,30 @@ func TestControllerResumesManualLoginWithExplicitSignal(t *testing.T) {
 	}
 }
 
+func TestControllerResumesWaitingUserWithStructuredInput(t *testing.T) {
+	engine := &fakeEngine{
+		start:  &sliceStream{events: []runtime.Event{{Interrupted: true, InterruptID: "input-1"}}},
+		resume: &sliceStream{events: []runtime.Event{}},
+	}
+	controller, _ := newControllerForTest(t, engine)
+	run, err := controller.CreateRun("app.example.com", domain.IdentityAnonymous)
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	if err := controller.Start(run.ID, "continue after review"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if !waitForRun(t, controller, run.ID, func(run domain.Run) bool { return run.Turn.State == domain.TurnWaitingUser }) {
+		t.Fatal("run did not enter waiting_user")
+	}
+	if err := controller.SubmitUserInput(run.ID, "continue"); err != nil {
+		t.Fatalf("SubmitUserInput: %v", err)
+	}
+	if len(engine.resumes) != 1 || engine.resumes[0] != "continue" {
+		t.Fatalf("resume data = %#v, want continue", engine.resumes)
+	}
+}
+
 func TestControllerStopCancelsActiveRun(t *testing.T) {
 	engine := &fakeEngine{start: &sliceStream{events: []runtime.Event{}}}
 	controller, _ := newControllerForTest(t, engine)
@@ -232,6 +256,35 @@ func TestControllerStopCancelsActiveRun(t *testing.T) {
 	}
 	if got.State != domain.RunCanceled || got.Turn.State != domain.TurnCanceled {
 		t.Fatalf("run after Stop = %#v", got)
+	}
+}
+
+func TestControllerEventSinkBroadcastsToolEvents(t *testing.T) {
+	engine := &fakeEngine{}
+	controller, _ := newControllerForTest(t, engine)
+	run, err := controller.CreateRun("app.example.com", domain.IdentityAnonymous)
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	stream, cancel, err := controller.Subscribe(run.ID)
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	defer cancel()
+	if _, err := controller.EventSink().Append(domain.Event{
+		RunID:   run.ID,
+		Kind:    domain.EventToolResult,
+		Message: "http_request",
+	}); err != nil {
+		t.Fatalf("Append through controller event sink: %v", err)
+	}
+	select {
+	case event := <-stream:
+		if event.Kind != domain.EventToolResult || event.Message != "http_request" {
+			t.Fatalf("event = %#v, want tool result", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("controller event sink did not broadcast event")
 	}
 }
 
