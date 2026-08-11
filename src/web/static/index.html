@@ -46,6 +46,10 @@
         <label><input id="manual" type="checkbox" style="width:auto"> 我已在浏览器中手动登录</label>
         <button id="submitAuth">提交认证并继续</button>
       </div>
+      <div id="inputPanel" class="auth" hidden>
+        <label for="userInput">Agent 请求的输入</label><textarea id="userInput"></textarea>
+        <button id="submitInput">提交输入并继续</button>
+      </div>
     </section>
     <section>
       <h2>对话</h2>
@@ -71,12 +75,14 @@
       const data = JSON.parse(event.data);
       if (kind === 'message' && data.message) { message(data.data && data.data.role === 'user' ? 'user' : 'agent', data.message); }
       if (kind === 'auth.required') { $('authPanel').hidden = false; status(data.message || '等待认证'); }
+      if (kind === 'turn.state' && data.data && data.data.state === 'waiting_user') { $('inputPanel').hidden = false; status('等待用户输入'); }
     }));
     source.onerror = () => status('事件流断开，刷新后可从历史事件继续');
   }
   $('start').onclick = async () => { try { const run = await json('/api/runs', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({target_host:$('target').value, identity:$('identity').value}) }); runId = run.id; connectEvents(); await json('/api/runs/'+runId+'/start', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({input:$('task').value}) }); status('运行中 '+runId); } catch (e) { status(e.message); } };
   $('stop').onclick = async () => { if (!runId) return; try { await json('/api/runs/'+runId+'/stop', { method:'POST' }); status('已停止'); } catch (e) { status(e.message); } };
   $('submitAuth').onclick = async () => { if (!runId) return; try { await json('/api/runs/'+runId+'/auth', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:$('username').value,password:$('password').value,cookie_header:$('cookie').value,manual_login:$('manual').checked}) }); $('password').value=''; $('cookie').value=''; $('authPanel').hidden=true; status('认证已提交，继续运行'); } catch (e) { status(e.message); } };
+  $('submitInput').onclick = async () => { if (!runId) return; try { await json('/api/runs/'+runId+'/input', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({input:$('userInput').value}) }); $('userInput').value=''; $('inputPanel').hidden=true; status('输入已提交，继续运行'); } catch (e) { status(e.message); } };
 </script>
 </body>
 </html>

@@ -15,7 +15,19 @@ type RunContext struct {
 	Scope         domain.Scope
 	Credentials   credentials.Store
 	CredentialRef credentials.CredentialRef
-	Events        domain.EventSink
+	// CredentialRefProvider lets a long-lived runtime observe a credential
+	// saved while the same Run is paused and resumed.
+	CredentialRefProvider func() credentials.CredentialRef
+	Events                domain.EventSink
+}
+
+func (r RunContext) currentCredentialRef() credentials.CredentialRef {
+	if r.CredentialRefProvider != nil {
+		if ref := r.CredentialRefProvider(); ref != "" {
+			return ref
+		}
+	}
+	return r.CredentialRef
 }
 
 func (r RunContext) validate() error {

@@ -196,13 +196,39 @@ func authFromInterrupt(info *adk.InterruptInfo) *domain.AuthRequest {
 		return nil
 	}
 	if request, ok := info.Data.(domain.AuthRequest); ok {
-		return &request
+		copyRequest := request
+		return &copyRequest
 	}
 	if request, ok := info.Data.(*domain.AuthRequest); ok && request != nil {
 		copyRequest := *request
 		return &copyRequest
 	}
-	return &domain.AuthRequest{Kind: "user_input", Message: fmt.Sprint(info.Data)}
+	if request := authRequestFromContexts(info.InterruptContexts); request != nil {
+		return request
+	}
+	if wrapped, ok := info.Data.(*adk.ChatModelAgentInterruptInfo); ok && wrapped != nil && wrapped.Info != nil {
+		if request := authRequestFromContexts(wrapped.Info.InterruptContexts); request != nil {
+			return request
+		}
+	}
+	return &domain.AuthRequest{Kind: "user_input", Message: "The agent is waiting for structured user input."}
+}
+
+func authRequestFromContexts(contexts []*adk.InterruptCtx) *domain.AuthRequest {
+	for _, interruptContext := range contexts {
+		if interruptContext == nil {
+			continue
+		}
+		if request, ok := interruptContext.Info.(domain.AuthRequest); ok {
+			copyRequest := request
+			return &copyRequest
+		}
+		if request, ok := interruptContext.Info.(*domain.AuthRequest); ok && request != nil {
+			copyRequest := *request
+			return &copyRequest
+		}
+	}
+	return nil
 }
 
 type MemoryCheckpointStore struct {

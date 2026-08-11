@@ -151,6 +151,27 @@ func (c *Controller) Events(runID string) []domain.Event {
 	return c.events.EventsForRun(runID)
 }
 
+// EventSink returns the controller-owned event boundary used by tools. Tool
+// events pass through the same redaction and SSE broadcast path as lifecycle
+// events, so a connected UI sees them without waiting for a replay.
+func (c *Controller) EventSink() domain.EventSink {
+	if c == nil {
+		return nil
+	}
+	return controllerEventSink{controller: c}
+}
+
+type controllerEventSink struct {
+	controller *Controller
+}
+
+func (s controllerEventSink) Append(event domain.Event) (domain.Event, error) {
+	if s.controller == nil {
+		return domain.Event{}, fmt.Errorf("controller event sink is not configured")
+	}
+	return s.controller.recordEvent(event)
+}
+
 func (c *Controller) Subscribe(runID string) (<-chan domain.Event, func(), error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -347,6 +368,72 @@ func (c *Controller) SubmitAuth(runID string, input AuthInput) error {
 	}
 	c.mu.Unlock()
 	stream, err := engine.Resume(ctx, run, run.ID, interruptID, data)
+	if err != nil {
+		cancel()
+		c.fail(runID, err)
+		return err
+	}
+	go c.drain(runID, stream, cancel)
+	return nil
+}
+
+// SubmitUserInput resumes a non-authentication StatefulInterrupt with a
+// bounded, structured text response from the local UI.
+func (c *Controller) SubmitUserInput(runID, input string) error {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return fmt.Errorf("input is required")
+	}
+	c.mu.Lock()
+	state, ok := c.runs[runID]
+	if !ok {
+		c.mu.Unlock()
+		return fmt.Errorf("run %q not found", runID)
+	}
+	if state.run.Turn.State != domain.TurnWaitingUser {
+		c.mu.Unlock()
+		return fmt.Errorf("run %q is not waiting for user input", runID)
+	}
+	if state.engine == nil {
+		c.mu.Unlock()
+		return fmt.Errorf("run engine is not configured")
+	}
+	if err := domain.TransitionTurn(state.run.Turn.State, domain.TurnRunning); err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	now := time.Now().UTC()
+	state.run.Turn.State = domain.TurnRunning
+	state.run.Turn.UpdatedAt = now
+	state.run.UpdatedAt = now
+	run := cloneRun(state.run)
+	engine := state.engine
+	interruptID := state.interruptID
+	c.mu.Unlock()
+
+	if err := c.recordState(run); err != nil {
+		return err
+	}
+	if len(input) > 8192 {
+		input = input[:8192] + "...[truncated]"
+	}
+	if err := c.record(domain.Event{
+		RunID:    run.ID,
+		TurnID:   run.Turn.ID,
+		Identity: run.Identity,
+		Kind:     domain.EventMessage,
+		Message:  input,
+		Data:     map[string]any{"role": "user", "content": input},
+	}); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c.mu.Lock()
+	if state, ok := c.runs[runID]; ok {
+		state.cancel = cancel
+	}
+	c.mu.Unlock()
+	stream, err := engine.Resume(ctx, run, run.ID, interruptID, input)
 	if err != nil {
 		cancel()
 		c.fail(runID, err)
@@ -608,10 +695,15 @@ func (c *Controller) recordState(run domain.Run) error {
 }
 
 func (c *Controller) record(event domain.Event) error {
+	_, err := c.recordEvent(event)
+	return err
+}
+
+func (c *Controller) recordEvent(event domain.Event) (domain.Event, error) {
 	event = c.redactEvent(event)
 	stored, err := c.events.Append(event)
 	if err != nil {
-		return err
+		return domain.Event{}, err
 	}
 	c.mu.Lock()
 	for _, subscriber := range c.subscribers[event.RunID] {
@@ -621,7 +713,7 @@ func (c *Controller) record(event domain.Event) error {
 		}
 	}
 	c.mu.Unlock()
-	return nil
+	return stored, nil
 }
 
 func (c *Controller) redactEvent(event domain.Event) domain.Event {

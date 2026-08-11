@@ -19,15 +19,18 @@ import (
 // interface. Starting and initializing a client belongs to the application
 // wiring layer; the agent only receives the selected tools.
 type MCPProvider struct {
-	mu        sync.Mutex
-	client    client.MCPClient
-	factory   func(context.Context) (client.MCPClient, error)
-	allowlist []string
+	mu             sync.Mutex
+	client         client.MCPClient
+	clientIdentity domain.Identity
+	clients        map[domain.Identity]client.MCPClient
+	factory        func(context.Context) (client.MCPClient, error)
+	allowlist      []string
 }
 
 func NewMCPProvider(mcpClient client.MCPClient, allowlist []string) *MCPProvider {
 	return &MCPProvider{
 		client:    mcpClient,
+		clients:   make(map[domain.Identity]client.MCPClient),
 		allowlist: append([]string(nil), allowlist...),
 	}
 }
@@ -60,6 +63,9 @@ func NewConfiguredMCPProvider(config MCPConfig) (*MCPProvider, error) {
 	if transportCount != 1 {
 		return nil, fmt.Errorf("configure exactly one of SSEURL, HTTPURL, or StdioCommand")
 	}
+	if len(config.Allowlist) == 0 {
+		return nil, fmt.Errorf("MCP tool allowlist is required")
+	}
 	if config.ClientName == "" {
 		config.ClientName = "authorized-src-agent"
 	}
@@ -67,6 +73,7 @@ func NewConfiguredMCPProvider(config MCPConfig) (*MCPProvider, error) {
 		config.ClientVersion = "0.1"
 	}
 	return &MCPProvider{
+		clients: make(map[domain.Identity]client.MCPClient),
 		factory: func(ctx context.Context) (client.MCPClient, error) {
 			var mcpClient *client.Client
 			var err error
@@ -112,7 +119,7 @@ func (p *MCPProvider) Tools(ctx context.Context, run RunContext) ([]tool.BaseToo
 	if err := run.validate(); err != nil {
 		return nil, err
 	}
-	mcpClient, err := p.ensureClient(ctx)
+	mcpClient, err := p.ensureClient(ctx, run.Identity)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +153,26 @@ func (p *MCPProvider) Tools(ctx context.Context, run RunContext) ([]tool.BaseToo
 	if err != nil {
 		return nil, fmt.Errorf("load MCP tools: %w", err)
 	}
-	return result, nil
+	scoped := make([]tool.BaseTool, 0, len(result))
+	for _, candidate := range result {
+		invokable, ok := candidate.(tool.InvokableTool)
+		if !ok {
+			return nil, fmt.Errorf("MCP tool %q is not invokable", toolName(candidate))
+		}
+		scoped = append(scoped, &scopedInvokableTool{inner: invokable, scope: run.Scope})
+	}
+	return scoped, nil
+}
+
+func toolName(candidate tool.BaseTool) string {
+	if candidate == nil {
+		return "<nil>"
+	}
+	info, err := candidate.Info(context.Background())
+	if err != nil || info == nil {
+		return "<unknown>"
+	}
+	return info.Name
 }
 
 func contentCount(result *mcp.CallToolResult) int {
@@ -156,11 +182,21 @@ func contentCount(result *mcp.CallToolResult) int {
 	return len(result.Content)
 }
 
-func (p *MCPProvider) ensureClient(ctx context.Context) (client.MCPClient, error) {
+func (p *MCPProvider) ensureClient(ctx context.Context, identity domain.Identity) (client.MCPClient, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.client != nil {
+		if p.clientIdentity != "" && p.clientIdentity != identity {
+			return nil, fmt.Errorf("injected MCP client cannot be reused across identities; configure a client factory")
+		}
+		p.clientIdentity = identity
 		return p.client, nil
+	}
+	if p.clients == nil {
+		p.clients = make(map[domain.Identity]client.MCPClient)
+	}
+	if existing, ok := p.clients[identity]; ok {
+		return existing, nil
 	}
 	if p.factory == nil {
 		return nil, fmt.Errorf("MCP provider is not configured")
@@ -169,8 +205,8 @@ func (p *MCPProvider) ensureClient(ctx context.Context) (client.MCPClient, error
 	if err != nil {
 		return nil, fmt.Errorf("connect MCP service: %w", err)
 	}
-	p.client = mcpClient
-	return p.client, nil
+	p.clients[identity] = mcpClient
+	return mcpClient, nil
 }
 
 func (p *MCPProvider) Close() error {
@@ -180,7 +216,16 @@ func (p *MCPProvider) Close() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if closer, ok := p.client.(interface{ Close() error }); ok {
-		return closer.Close()
+		if err := closer.Close(); err != nil {
+			return err
+		}
+	}
+	for identity, mcpClient := range p.clients {
+		if closer, ok := mcpClient.(interface{ Close() error }); ok {
+			if err := closer.Close(); err != nil {
+				return fmt.Errorf("close MCP client for %s: %w", identity, err)
+			}
+		}
 	}
 	return nil
 }

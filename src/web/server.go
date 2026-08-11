@@ -107,6 +107,12 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleAuth(w, r, runID)
+	case "input":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w)
+			return
+		}
+		s.handleInput(w, r, runID)
 	case "stop":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w)
@@ -155,6 +161,32 @@ func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request, runID string
 		return
 	}
 	if err := s.controller.SubmitAuth(runID, input); err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	run, err := s.controller.GetRun(runID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "run not found")
+		return
+	}
+	writeJSON(w, http.StatusAccepted, run)
+}
+
+type inputRequest struct {
+	Input string `json:"input"`
+}
+
+func (s *Server) handleInput(w http.ResponseWriter, r *http.Request, runID string) {
+	var input inputRequest
+	if err := readJSON(r, &input); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid input request")
+		return
+	}
+	if err := s.controller.SubmitUserInput(runID, input.Input); err != nil {
 		status := http.StatusBadRequest
 		if strings.Contains(err.Error(), "not found") {
 			status = http.StatusNotFound

@@ -69,7 +69,7 @@ type httpInterruptState struct {
 
 func (p *HTTPProvider) execute(ctx context.Context, run RunContext, args httpRequestArgs) (httpRequestResult, error) {
 	wasInterrupted, hasState, state := tool.GetInterruptState[httpInterruptState](ctx)
-	credentialRef := run.CredentialRef
+	credentialRef := run.currentCredentialRef()
 	if wasInterrupted {
 		if !hasState {
 			return httpRequestResult{}, tool.StatefulInterrupt(ctx, domain.AuthRequest{
@@ -114,6 +114,9 @@ func (p *HTTPProvider) execute(ctx context.Context, run RunContext, args httpReq
 		credential, err := run.Credentials.Resolve(run.Identity, credentialRef)
 		if err != nil {
 			return httpRequestResult{}, fmt.Errorf("resolve HTTP credential: %w", err)
+		}
+		if credential.Username != "" && credential.Password != "" {
+			req.SetBasicAuth(credential.Username, credential.Password)
 		}
 		if credential.CookieHeader != "" {
 			req.Header.Set("Cookie", credential.CookieHeader)
