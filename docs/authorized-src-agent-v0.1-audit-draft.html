@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>授权 SRC Agent v0.1 审计草案</title>
+  <style>
+    :root {
+      --bg: #f3f6fa;
+      --panel: #fff;
+      --soft: #f8fafc;
+      --ink: #172033;
+      --muted: #5f6d80;
+      --line: #d8e0ea;
+      --blue: #2563eb;
+      --blue-soft: #eff6ff;
+      --green: #15803d;
+      --green-soft: #f0fdf4;
+      --amber: #a16207;
+      --amber-soft: #fffbeb;
+      --red: #be123c;
+      --red-soft: #fff1f2;
+      --purple: #7c3aed;
+      --purple-soft: #f5f3ff;
+      --code: #0f172a;
+      --code-ink: #dbeafe;
+      --shadow: 0 12px 32px rgba(30, 41, 59, .07);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px/1.68 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Microsoft YaHei", Arial, sans-serif;
+    }
+    main { width: min(1180px, calc(100% - 40px)); margin: 0 auto; padding: 30px 0 64px; }
+    header, nav, section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+    header { padding: 32px; border-top: 5px solid var(--blue); }
+    nav, section { margin-top: 18px; padding: 24px 26px; }
+    h1, h2, h3 { color: #111827; line-height: 1.3; }
+    h1 { margin: 0; font-size: clamp(28px, 4vw, 40px); letter-spacing: -.025em; }
+    h2 { margin: 0 0 14px; font-size: 23px; }
+    h3 { margin: 22px 0 9px; font-size: 18px; }
+    p { margin: 9px 0; }
+    ul, ol { margin: 8px 0 0; padding-left: 24px; }
+    li { margin: 5px 0; }
+    a { color: #1d4ed8; text-underline-offset: 3px; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+    code {
+      padding: 1px 5px; border: 1px solid #dfe7f1; border-radius: 5px;
+      background: #f1f5f9; font-size: .91em; overflow-wrap: anywhere;
+    }
+    pre {
+      max-width: 100%; margin: 12px 0; padding: 15px 17px; overflow-x: auto;
+      border: 1px solid #1e293b; border-radius: 10px; background: var(--code);
+      color: var(--code-ink); font-size: 13px; line-height: 1.58;
+    }
+    pre code { padding: 0; border: 0; background: transparent; color: inherit; overflow-wrap: normal; }
+    .subtitle { max-width: 920px; margin-top: 13px; color: var(--muted); font-size: 17px; }
+    .meta, .legend { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+    .pill, .status {
+      display: inline-flex; align-items: center; min-height: 28px; padding: 3px 10px;
+      border: 1px solid var(--line); border-radius: 999px; font-size: 13px; font-weight: 650; white-space: nowrap;
+    }
+    .pill.blue, .status.confirmed { color: #1d4ed8; background: var(--blue-soft); border-color: #bfdbfe; }
+    .pill.green, .status.ready { color: var(--green); background: var(--green-soft); border-color: #bbf7d0; }
+    .pill.amber, .status.review { color: var(--amber); background: var(--amber-soft); border-color: #fde68a; }
+    .pill.gray, .status.deferred { color: #475569; background: #f1f5f9; }
+    .pill.red, .status.risk { color: var(--red); background: var(--red-soft); border-color: #fecdd3; }
+    nav { position: sticky; top: 12px; z-index: 2; padding: 12px 16px; }
+    nav a { display: inline-block; margin: 3px 14px 3px 0; font-size: 14px; font-weight: 650; text-decoration: none; }
+    .callout { margin: 16px 0 0; padding: 15px 17px; border-left: 4px solid var(--blue); border-radius: 8px; background: var(--blue-soft); }
+    .callout.amber { border-left-color: var(--amber); background: var(--amber-soft); }
+    .callout.green { border-left-color: var(--green); background: var(--green-soft); }
+    .summary-grid, .arch-grid, .two-col, .check-grid { display: grid; gap: 12px; }
+    .summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 16px; }
+    .arch-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+    .two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .check-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metric, .card, .check, .flow-node { padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+    .metric strong { display: block; font-size: 24px; line-height: 1.2; }
+    .metric span { color: var(--muted); font-size: 13px; }
+    .card h3, .flow-node h3 { margin: 0 0 6px; font-size: 16px; }
+    .card p, .flow-node p { margin: 0; color: var(--muted); font-size: 14px; }
+    .arch-row { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 10px; align-items: center; margin-top: 15px; }
+    .arrow { color: var(--blue); font-size: 24px; font-weight: 700; text-align: center; }
+    .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+    .flow-node { position: relative; min-height: 110px; }
+    .flow-node:not(:last-child)::after { content: "→"; position: absolute; right: -17px; top: 37px; color: var(--blue); font-size: 22px; font-weight: 700; z-index: 1; }
+    .step { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; margin-bottom: 8px; border-radius: 50%; background: var(--blue); color: #fff; font-size: 12px; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px 12px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: var(--soft); font-weight: 700; }
+    .table-wrap { width: 100%; overflow-x: auto; border-radius: 8px; }
+    .table-wrap table { min-width: 760px; }
+    .tag { display: inline-block; margin: 2px 4px 2px 0; padding: 2px 7px; border-radius: 5px; background: var(--gray-soft); color: #475569; font-size: 12px; }
+    .tag.must { background: var(--green-soft); color: var(--green); }
+    .tag.later { background: var(--amber-soft); color: var(--amber); }
+    .tag.risk { background: var(--red-soft); color: var(--red); }
+    .check { display: flex; gap: 9px; align-items: flex-start; background: #fff; }
+    .check input { margin-top: 5px; accent-color: var(--blue); }
+    .check span { font-size: 14px; }
+    .small { color: var(--muted); font-size: 13px; }
+    .muted { color: var(--muted); }
+    footer { margin-top: 18px; padding: 5px 3px; color: var(--muted); font-size: 13px; text-align: center; }
+    @media (max-width: 850px) {
+      main { width: min(100% - 24px, 1180px); padding-top: 16px; }
+      header, nav, section { padding: 20px; }
+      .summary-grid, .arch-grid, .two-col, .check-grid { grid-template-columns: 1fr 1fr; }
+      .arch-row { grid-template-columns: 1fr; }
+      .arrow { transform: rotate(90deg); }
+      .flow { grid-template-columns: 1fr; }
+      .flow-node:not(:last-child)::after { right: auto; left: calc(50% - 9px); top: auto; bottom: -22px; transform: rotate(90deg); }
+    }
+    @media (max-width: 560px) {
+      .summary-grid, .arch-grid, .two-col, .check-grid { grid-template-columns: 1fr; }
+      body { font-size: 15px; }
+    }
+    @media print {
+      body { background: #fff; }
+      main { width: 100%; padding: 0; }
+      header, nav, section { box-shadow: none; break-inside: avoid; }
+      nav { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header id="top">
+      <div class="meta">
+        <span class="pill blue">授权 SRC</span>
+        <span class="pill green">v0.1 大框架</span>
+        <span class="pill amber">审计草案</span>
+        <span class="pill gray">2026-08-07</span>
+      </div>
+      <h1>授权 SRC Agent v0.1</h1>
+      <p class="subtitle">先固定会导致大规模重构的边界，先跑通单域名闭环；漏洞类型、浏览器供应商、容器策略和复杂情报能力全部通过接口后置。</p>
+      <div class="callout green"><strong>当前结论：</strong>使用一个 Eino DeepAgent，通过 Eino 原生工具绑定调用 shell、HTTP 和浏览器工具。外层只保留运行上下文、凭据、scope、事件和替换实现的薄接口。</div>
+      <div class="summary-grid">
+        <div class="metric"><strong>1</strong><span>精确目标域名</span></div>
+        <div class="metric"><strong>3</strong><span>匿名 / account_a / account_b</span></div>
+        <div class="metric"><strong>1</strong><span>DeepAgent 循环</span></div>
+        <div class="metric"><strong>7</strong><span>首个可验收闭环</span></div>
+      </div>
+    </header>
+
+    <nav aria-label="页面导航">
+      <a href="#decision">审计结论</a>
+      <a href="#architecture">架构骨架</a>
+      <a href="#tooling">Eino 工具层</a>
+      <a href="#runtime">运行流程</a>
+      <a href="#boundaries">对齐边界</a>
+      <a href="#deferred">后置事项</a>
+      <a href="#review">审阅清单</a>
+    </nav>
+
+    <section id="decision">
+      <h2>1. 审计结论摘要</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>问题</th><th>v0.1 决策</th><th>为什么现在要定</th><th>状态</th></tr></thead>
+          <tbody>
+            <tr><td>Agent 组织方式</td><td>单 DeepAgent 循环，不引入 Planner/Executor 或多 Agent</td><td>决定主控制流和 Eino Runtime 结构</td><td><span class="status confirmed">已对齐</span></td></tr>
+            <tr><td>工具调用</td><td>使用 Eino <code>ToolsConfig</code> / <code>WithTools</code></td><td>决定模型与工具的接入方式；不再另造 RPC</td><td><span class="status confirmed">已对齐</span></td></tr>
+            <tr><td>暂停和恢复</td><td>Run 内支持认证中断，恢复同一上下文</td><td>影响 Run/Turn 状态、UI 和 checkpoint</td><td><span class="status confirmed">已对齐</span></td></tr>
+            <tr><td>凭据语义</td><td>原始 Cookie header、密码跨运行保存；模型只拿引用</td><td>一旦泄漏到消息历史，后续很难修复</td><td><span class="status confirmed">已对齐</span></td></tr>
+            <tr><td>外部工具接入</td><td>优先 MCP；无合适 MCP 时才使用 CLI 或薄 HTTP wrapper</td><td>避免把公网工具实现写进 Agent 主循环</td><td><span class="status confirmed">已对齐</span></td></tr>
+            <tr><td>容器和沙箱</td><td>v0.1 不做严格策略；Executor 接口预留替换</td><td>避免基础设施先于真实目标闭环</td><td><span class="status deferred">后置</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout amber"><strong>审计口径：</strong>只有会穿透主控制流、工具接口、状态模型、凭据语义或持久化事件的决定必须现在锁定；具体工具实现和部署方式先做加法，不提前做减法。</div>
+    </section>
+
+    <section id="architecture">
+      <h2>2. 架构骨架</h2>
+      <p class="muted">控制面负责运行和记录，Agent 负责决策，工具层负责执行。Agent 不直接持有宿主机服务、凭据存储或浏览器实现。</p>
+      <div class="arch-row">
+        <div class="card"><h3>本地 Web 控制面</h3><p><code>src/main.go</code>、RunController、SSE、认证卡片、停止操作。</p></div>
+        <div class="arrow">→</div>
+        <div class="card"><h3>Eino DeepAgent</h3><p>单循环；只接收用户任务、受控工具结果和结构化恢复输入。</p></div>
+        <div class="arrow">→</div>
+        <div class="card"><h3>ToolRegistry</h3><p>加载内置/MCP/薄 wrapper 工具，注入运行上下文、日志、凭据引用和可替换执行后端。</p></div>
+      </div>
+      <div class="arch-row">
+        <div class="card"><h3>CredentialStore</h3><p>匿名 / account_a / account_b；Cookie header 和密码跨 Run 保存。</p></div>
+        <div class="arrow">↘</div>
+        <div class="card"><h3>RunStore</h3><p>Run 状态、对话事件、工具日志、证据引用、候选和最简报告。</p></div>
+        <div class="arrow">↙</div>
+        <div class="card"><h3>ScopePolicy</h3><p>单一精确域名；HTTP/browser 入口统一检查，后续可扩展。</p></div>
+      </div>
+    </section>
+
+    <section id="tooling">
+      <h2>3. Eino 工具层：外部工具怎么接入</h2>
+      <p>这里不替换 Eino 的工具绑定。DeepAgent 的工具配置最终仍然由 Eino 将 schema 绑定到 ChatModel，并把模型的 tool call 分发给实现了 <code>InvokableTool</code> 或 <code>StreamableTool</code> 的工具。<code>ToolRegistry</code> 只负责加载和注册工具。</p>
+      <pre><code>// 示意，不是当前实现代码
+agent, _ := deep.New(ctx, &amp;deep.Config{
+    ChatModel: chatModel,
+    StreamingShell: shell, // DeepAgent 内置 execute
+    ToolsConfig: adk.ToolsConfig{
+        ToolsNodeConfig: compose.ToolsNodeConfig{
+            Tools: registry.Tools(), // http_request + browser tools
+        },
+    },
+})</code></pre>
+      <div class="two-col">
+        <div class="card"><h3>模型可见层</h3><p>工具名称、描述、JSON 参数 schema、简短字符串结果。这里不出现密码、Cookie 原文或宿主路径。</p></div>
+        <div class="card"><h3>执行上下文层</h3><p>通过 <code>context.Context</code> 注入 <code>run_id</code>、身份、精确 scope、事件记录器和凭据解析器；这是工具包装层使用的内部信息。</p></div>
+      </div>
+      <h3>初始工具</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>工具</th><th>v0.1 实现</th><th>替换位置</th><th>备注</th></tr></thead>
+          <tbody>
+            <tr><td><code>execute</code></td><td>DeepAgent <code>StreamingShell</code></td><td><code>Executor</code></td><td>保留 shell，允许运行时安装软件</td></tr>
+            <tr><td><code>http_request</code></td><td>本地 Go HTTP client</td><td><code>HTTPProvider</code> / tools runtime</td><td>使用当前身份的 Cookie/凭据引用</td></tr>
+            <tr><td>外部 MCP</td><td>连接 stdio / SSE / HTTP MCP，发现后转换为 Eino tools</td><td><code>ToolRegistry</code></td><td>首选公网安装工具接入方式</td></tr>
+            <tr><td>浏览器工具</td><td>优先选现成 Browser MCP；没有合适服务时才用 Playwright</td><td><code>BrowserProvider</code></td><td>Agent 只依赖 Eino 工具列表</td></tr>
+            <tr><td>CLI 工具</td><td>安装后沿用 <code>execute</code></td><td><code>Executor</code></td><td>不为每个命令重复写 wrapper</td></tr>
+            <tr><td>HTTP/SaaS API</td><td>优先找官方 MCP；否则加薄 Eino wrapper</td><td><code>HTTPProvider</code></td><td>只封装必要参数和结果</td></tr>
+            <tr><td>结果记录</td><td>控制面或薄 Eino 工具</td><td><code>FindingStore</code></td><td>记录 observed/candidate 等最简状态</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout"><strong>关键结论：</strong><code>ToolRegistry</code> 不是新的模型协议，而是 Eino tool 的加载器和注册器。公网安装工具优先走 MCP；CLI 走 <code>execute</code>；没有 MCP 的 API 才写薄 wrapper。以后替换 MCP 服务、sidecar 或容器时，DeepAgent 的主循环和 prompt 不需要重写。</div>
+    </section>
+
+    <section id="runtime">
+      <h2>4. 运行时主流程</h2>
+      <div class="flow">
+        <div class="flow-node"><span class="step">1</span><h3>创建 Run</h3><p>用户选择精确域名和身份，冻结本次 Run 上下文。</p></div>
+        <div class="flow-node"><span class="step">2</span><h3>启动 Turn</h3><p>控制面创建 DeepAgent，并注册本次可用 Eino tools。</p></div>
+        <div class="flow-node"><span class="step">3</span><h3>调用工具</h3><p>shell、HTTP、浏览器执行；事件先写 RunStore。</p></div>
+        <div class="flow-node"><span class="step">4</span><h3>认证中断</h3><p>工具触发 Eino interrupt，UI 展示密码 / Cookie / 手动登录选项。</p></div>
+        <div class="flow-node"><span class="step">5</span><h3>恢复并报告</h3><p>用户输入只进入 CredentialStore，Run 恢复并生成最简候选报告。</p></div>
+      </div>
+      <h3>状态模型</h3>
+      <pre><code>Run:  created → active → completed / failed / canceled
+Turn: idle → running ↔ waiting_auth / waiting_user → idle</code></pre>
+      <p class="small">认证等待不新建一条孤立会话；恢复时继续原 Run 的上下文和事件链。更复杂的主动验证审批先不放进 v0.1 主流程。</p>
+    </section>
+
+    <section id="boundaries">
+      <h2>5. 账号、scope 与执行环境边界</h2>
+      <div class="two-col">
+        <div class="card">
+          <h3>身份隔离</h3>
+          <ul>
+            <li><code>anonymous</code>：干净浏览器 profile。</li>
+            <li><code>account_a</code>：独立 profile、Cookie jar、证据目录。</li>
+            <li><code>account_b</code>：独立 profile、Cookie jar、证据目录。</li>
+            <li>两个账号不要求不同浏览器品牌或二进制。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>凭据流转</h3>
+          <ul>
+            <li>用户提交原始 Cookie header 或账号密码。</li>
+            <li><code>CredentialStore</code> 持久化，工具只按身份读取。</li>
+            <li>模型、日志、SSE、普通结果不携带秘密原文。</li>
+            <li>“永久保存”指跨 Run 保存，不代表远端 session 永不过期。</li>
+          </ul>
+        </div>
+      </div>
+      <h3>Scope 与 shell 的关系</h3>
+      <p>HTTP 和浏览器请求统一经过 <code>ScopePolicy</code>，v0.1 只允许一个精确 host，不自动扩展到子域名。Shell 保留运行时安装新软件的能力；容器隔离、capabilities、网络沙箱和 shell 的细粒度策略属于后续执行环境升级。</p>
+      <div class="callout amber"><strong>当前风险提示：</strong>v0.1 是可审阅的本地开发骨架，不应把 prompt、workspace 或本地 shell 误认为生产级安全边界。真实目标运行前仍需人工确认授权范围。</div>
+    </section>
+
+    <section id="deferred">
+      <h2>6. 明确后置，不阻塞首个闭环</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>事项</th><th>为什么后置</th><th>预留接口</th><th>标签</th></tr></thead>
+          <tbody>
+            <tr><td>通配符 / 子域名资产流程</td><td>不是单域名闭环的必要条件</td><td><code>ScopePolicy</code></td><td><span class="tag later">后置</span></td></tr>
+            <tr><td>MCP / Playwright</td><td>优先验证可用的 Browser MCP；仅在缺失或能力不足时接 Playwright</td><td><code>BrowserProvider</code></td><td><span class="tag later">调研</span></td></tr>
+            <tr><td>tools/browser container</td><td>不让隔离工程抢占真实目标时间</td><td><code>Executor</code> / provider adapter</td><td><span class="tag later">后置</span></td></tr>
+            <tr><td>长输出治理和历史压缩</td><td>先看真实运行数据再定阈值</td><td><code>RunStore</code> / event sink</td><td><span class="tag later">后置</span></td></tr>
+            <tr><td>漏洞类型 prompt、POC 和威胁情报细化</td><td>属于业务能力，不应反向改变 Runtime</td><td>新增 Eino tools / prompt modules</td><td><span class="tag later">后置</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="review">
+      <h2>7. 审阅清单</h2>
+      <p class="muted">以下问题只检查是否会造成后续大规模重构，不要求现在决定具体实现。</p>
+      <div class="check-grid">
+        <label class="check"><input type="checkbox"><span>是否接受“Eino 工具绑定 + ToolRegistry 注册层”作为工具架构？</span></label>
+        <label class="check"><input type="checkbox"><span>是否接受一个 Run 内暂停并恢复原 DeepAgent 上下文？</span></label>
+        <label class="check"><input type="checkbox"><span>是否接受密码和原始 Cookie 跨 Run 持久化，具体加密方式后置？</span></label>
+        <label class="check"><input type="checkbox"><span>是否接受 HTTP/browser 先使用精确 host scope，shell 先保留运行时安装能力？</span></label>
+        <label class="check"><input type="checkbox"><span>是否接受公网工具优先走 MCP、CLI 走 execute、无 MCP 的 API 才写薄 wrapper？</span></label>
+        <label class="check"><input type="checkbox"><span>是否接受 v0.1 报告只做最简候选记录，不承诺自动确认漏洞？</span></label>
+      </div>
+      <div class="callout green"><strong>建议的下一步：</strong>你审阅本页并指出需要改动的架构边界；确认后再写 implementation plan，之后才开始逐个小切片实现。</div>
+    </section>
+
+    <footer>
+      授权 SRC Agent · v0.1 审计草案 · 本文是设计材料，不代表已完成实现或对任何目标的授权证明。
+    </footer>
+  </main>
+</body>
+</html>
