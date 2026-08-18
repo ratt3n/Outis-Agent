@@ -3,86 +3,598 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Authorized SRC Agent</title>
+  <title>Outis Agent · Authorized SRC Agent</title>
   <style>
-    :root { color-scheme: dark; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    body { margin: 0; background: #10151d; color: #e7edf5; }
-    main { max-width: 1180px; margin: 0 auto; padding: 24px; }
-    h1 { font-size: 22px; margin: 0 0 18px; }
-    .grid { display: grid; grid-template-columns: 300px 1fr; gap: 16px; }
-    section { border: 1px solid #2b394b; border-radius: 8px; padding: 14px; background: #151d28; }
-    label { display: block; margin: 10px 0 4px; color: #9eb0c7; font-size: 12px; }
-    input, select, textarea, button { width: 100%; box-sizing: border-box; border: 1px solid #41526a; border-radius: 5px; padding: 8px; background: #0d131b; color: inherit; }
-    textarea { min-height: 90px; resize: vertical; }
-    button { margin-top: 10px; cursor: pointer; background: #1b6bd1; border-color: #3789ef; }
-    button.secondary { background: #263243; border-color: #53647b; }
-    pre { margin: 0; white-space: pre-wrap; overflow: auto; max-height: 560px; font-size: 12px; }
-    #dialogue { min-height: 120px; max-height: 260px; overflow: auto; }
-    .message { margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: #0d131b; white-space: pre-wrap; }
-    .message.user { border-left: 3px solid #3789ef; }
-    .message.agent { border-left: 3px solid #43b581; }
-    #status { color: #9eb0c7; min-height: 20px; }
-    .auth { border-color: #d18f38; }
+    :root {
+      color-scheme: dark;
+      font-family: "Geist", "Noto Sans SC", "PingFang SC", -apple-system, sans-serif;
+      --ink: #05080c;
+      --rail: #070b10;
+      --surface: #0b1119;
+      --surface-2: #0e1823;
+      --line: #233547;
+      --line-soft: #182938;
+      --muted: #778ca1;
+      --text: #edf4fb;
+      --blue: #65aaff;
+      --ice: #a7d6ff;
+      --amber: #e3a957;
+      --green: #78d4a2;
+      --red: #e68e8e;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: var(--ink); color: var(--text); font-size: 15px; line-height: 1.5; }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .45; }
+    .frame { min-height: 100vh; display: grid; grid-template-columns: 242px minmax(0, 1fr) 360px; grid-template-rows: 72px 1fr; }
+
+    .rail { grid-row: 1 / 3; display: flex; flex-direction: column; padding: 21px 17px; background: var(--rail); border-right: 1px solid var(--line); overflow: auto; }
+    .concept-mark { display: flex; align-items: center; gap: 11px; padding-bottom: 21px; border-bottom: 1px solid var(--line); }
+    .mark { width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid #293347; border-radius: 8px; background: #0c0f16; overflow: hidden; }
+    .mark svg { display: block; width: 100%; height: 100%; }
+    .mark .void-gate-blue { fill: #4094FF; }
+    .mark .void-gate-witness { fill: #FAAB47; }
+    .concept-mark strong { display: block; font-size: 16px; letter-spacing: .02em; }
+    .concept-mark small { display: block; margin-top: 2px; color: var(--muted); font: 10px "Geist Mono", monospace; }
+    .rail h2 { margin: 25px 0 9px; color: #a9bbcc; font-size: 12px; font-weight: 500; letter-spacing: .03em; }
+    .identity { padding: 12px; background: #0c1a2a; border: 1px solid #31587e; }
+    .identity .greek { color: var(--ice); font: 22px "Noto Serif", "Noto Serif SC", serif; letter-spacing: .03em; }
+    .identity p { margin: 4px 0 0; color: #92a7bb; font-size: 12px; }
+    .rail-form { display: grid; gap: 10px; }
+    .rail-form label, .auth-grid label { display: grid; gap: 5px; color: #8fa4b8; font-size: 11px; }
+    .model-settings { margin-top: 22px; padding-top: 17px; border-top: 1px solid var(--line); }
+    .model-settings h2 { margin: 0 0 10px; color: #a9bbcc; font-size: 12px; font-weight: 500; }
+    .model-settings .btn { width: 100%; min-height: 36px; padding: 7px 10px; font-size: 12px; }
+    .settings-status { min-height: 17px; margin: 7px 0 0; color: var(--muted); font: 10px/1.5 "Geist Mono", monospace; }
+    input, select, textarea { width: 100%; color: var(--text); background: #09111a; border: 1px solid #294258; border-radius: 0; outline: none; padding: 8px 9px; }
+    input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(101,170,255,.12); }
+    textarea { min-height: 70px; resize: vertical; line-height: 1.45; }
+    .rail-list { display: grid; gap: 0; margin-top: 14px; }
+    .rail-row { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line-soft); color: #99adbf; font: 11px "Geist Mono", monospace; }
+    .rail-row:first-child { border-top: 0; }
+    .rail-row b { color: #d9e9f8; font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+    .rail-foot { margin-top: auto; padding-top: 15px; border-top: 1px solid var(--line); color: #647b90; font: 10px/1.7 "Geist Mono", monospace; }
+
+    .topbar { grid-column: 2 / 4; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 24px; background: #080d14; border-bottom: 1px solid var(--line); }
+    .run-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 13px; color: var(--muted); font: 11px "Geist Mono", monospace; }
+    .state { padding: 5px 8px; color: var(--green); border: 1px solid #32644f; }
+    .state.wait { color: var(--amber); border-color: #795a2e; }
+    .state.error { color: var(--red); border-color: #774646; }
+    .top-actions { display: flex; gap: 8px; }
+    .btn { min-height: 42px; padding: 9px 13px; color: #e8f3ff; background: #112946; border: 1px solid #365e86; border-radius: 0; }
+    .btn:hover:not(:disabled) { border-color: var(--ice); }
+    .btn.primary { color: #06101b; background: var(--blue); border-color: var(--blue); font-weight: 700; }
+    .btn.ghost { color: #a9bacb; background: transparent; }
+
+    .center { grid-column: 2; min-width: 0; padding: 25px 27px 32px; overflow: auto; }
+    .hero { display: flex; align-items: end; justify-content: space-between; gap: 25px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+    .caption { color: var(--muted); font: 10px "Geist Mono", monospace; letter-spacing: .13em; }
+    .hero h1 { max-width: 600px; margin: 4px 0 0; font-size: clamp(31px, 3.2vw, 49px); line-height: 1.02; letter-spacing: -.06em; text-wrap: balance; }
+    .hero h1 em { color: var(--blue); font-style: normal; }
+    .hero p { max-width: 590px; margin: 13px 0 0; color: #a1b3c4; }
+    .target { min-width: 230px; max-width: 290px; padding-left: 13px; border-left: 2px solid var(--blue); }
+    .target strong { display: block; margin-top: 2px; color: var(--ice); font: 12px "Geist Mono", monospace; overflow-wrap: anywhere; }
+    .target small { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; }
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+    .stat { min-width: 0; padding: 14px; background: var(--surface); border: 1px solid var(--line); }
+    .stat b { display: block; margin: 2px 0 1px; font-size: 22px; letter-spacing: -.04em; overflow-wrap: anywhere; }
+    .stat b.compact { font-size: 16px; letter-spacing: 0; }
+    .stat span { color: var(--muted); font: 10px "Geist Mono", monospace; }
+    .progress { height: 4px; margin-top: 11px; background: #1a2a39; }
+    .progress i { display: block; width: 0; height: 100%; background: var(--blue); transition: width .25s ease; }
+
+    .conversation { min-height: 210px; padding: 16px; background: var(--surface); border: 1px solid var(--line); }
+    .section-head, .trace-title, .approval-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .section-head h2, .trace-title h2, .evidence-box h2 { margin: 0; font-size: 13px; font-weight: 600; }
+    .section-head span, .trace-title span { color: var(--muted); font: 10px "Geist Mono", monospace; }
+    .dialogue { max-height: 340px; overflow: auto; }
+    .bubble { margin-top: 11px; padding: 10px 12px; background: #081019; border-left: 2px solid var(--blue); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .bubble.user { color: #bdcad6; border-color: #556b81; }
+    .bubble.error { color: #ffd0d0; border-color: var(--red); }
+    .bubble small { display: block; margin-bottom: 4px; color: var(--muted); font: 10px "Geist Mono", monospace; }
+    .empty { padding: 14px 0; color: #60768a; font-size: 12px; }
+
+    .approval { margin-top: 15px; padding: 16px; background: #1a140b; border: 1px solid #7e6032; }
+    .approval[hidden] { display: none; }
+    .approval h2 { margin: 0; color: #ffd28f; font-size: 15px; }
+    .approval-head p { margin: 4px 0 0; color: #cbb992; font-size: 12px; }
+    .approval .close { padding: 4px 8px; color: #cbb992; background: transparent; border: 1px solid #5d4729; }
+    .request { margin: 12px 0; padding: 10px; color: #f4d9a9; background: #0e0b07; border: 1px solid #5d4729; font: 11px/1.7 "Geist Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .auth-fields { padding: 11px 0 1px; border-top: 1px solid #5d4729; }
+    .auth-fields[hidden] { display: none; }
+    .auth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .auth-grid input, .auth-fields textarea { color: #f6e4c2; background: #0b0906; border-color: #5d4729; }
+    .auth-fields textarea { min-height: 61px; margin-top: 9px; }
+    .check { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: #cbb992; font-size: 12px; }
+    .check input { width: auto; accent-color: var(--amber); }
+    .approval-hint { margin: 8px 0 12px; color: #cbb992; font-size: 12px; }
+    .approval-actions { display: flex; gap: 8px; }
+    .approval-actions .btn { flex: 1; }
+    .approval-actions .btn.primary { color: #1b1307; background: #f1bf6e; border-color: #f1bf6e; }
+
+    .right { grid-column: 3; min-width: 0; padding: 25px 18px; background: #080d14; border-left: 1px solid var(--line); overflow: auto; }
+    .trace { margin-top: 11px; max-height: 48vh; overflow: auto; }
+    .event { display: grid; grid-template-columns: 53px minmax(0, 1fr); gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+    .event time { color: #5c7388; font: 10px "Geist Mono", monospace; }
+    .event strong { display: block; color: #dfeaf5; font-size: 12px; overflow-wrap: anywhere; }
+    .event p { margin: 3px 0 0; color: #8ea2b5; font-size: 11px; overflow-wrap: anywhere; }
+    .event.warn strong { color: var(--amber); }
+    .event.ok strong { color: var(--green); }
+    .event.error strong { color: var(--red); }
+    .evidence-box { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .evidence { display: grid; gap: 8px; margin-top: 11px; }
+    .evidence-row { display: grid; grid-template-columns: 53px minmax(0, 1fr); gap: 9px; padding: 8px 0; color: #b5c6d6; border-top: 1px solid var(--line-soft); font-size: 11px; }
+    .evidence-row code { color: var(--ice); font: 10px "Geist Mono", monospace; }
+    .raw-log { margin-top: 18px; border-top: 1px solid var(--line); }
+    .raw-log summary { padding: 14px 0 8px; color: #8fa4b8; cursor: pointer; font-size: 12px; }
+    .raw-log pre { max-height: 220px; margin: 0; padding: 10px; color: #9eb4c7; background: #060b10; border: 1px solid var(--line-soft); white-space: pre-wrap; overflow: auto; font: 10px/1.55 "Geist Mono", monospace; }
+    .foot { margin: 20px 0 0; color: #60768a; font: 10px/1.65 "Geist Mono", monospace; }
+    .toast { position: fixed; right: 22px; bottom: 20px; display: none; max-width: min(420px, calc(100vw - 44px)); padding: 11px 14px; color: #cfe7ff; background: #0d1e32; border: 1px solid var(--blue); font: 11px "Geist Mono", monospace; }
+    .toast.show { display: block; }
+
+    @media (max-width: 1180px) {
+      .frame { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: 72px auto auto; }
+      .topbar { grid-column: 2; }
+      .right { grid-column: 2; padding: 20px 27px; border-top: 1px solid var(--line); border-left: 0; }
+      .trace { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; max-height: none; }
+      .event { padding: 10px; border: 1px solid var(--line); }
+    }
+    @media (max-width: 760px) {
+      .frame { display: block; }
+      .rail { display: none; }
+      .topbar { padding: 13px 16px; }
+      .top-actions .btn { min-height: 38px; padding: 7px 10px; }
+      .center, .right { padding: 18px 16px; }
+      .hero { display: block; }
+      .target { max-width: none; margin-top: 17px; }
+      .stats { grid-template-columns: 1fr; }
+      .trace { display: block; }
+      .auth-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-<main>
-  <h1>Authorized SRC Agent v0.1</h1>
-  <div class="grid">
-    <section>
-      <label for="target">精确域名</label>
-      <input id="target" placeholder="app.example.com">
-      <label for="identity">浏览器身份</label>
-      <select id="identity"><option>anonymous</option><option>account_a</option><option>account_b</option></select>
-      <label for="task">任务</label>
-      <textarea id="task" placeholder="请在授权范围内观察目标并记录候选"></textarea>
-      <button id="start">创建并运行</button>
-      <button id="stop" class="secondary">停止当前 Run</button>
-      <div id="status"></div>
-      <div id="authPanel" class="auth" hidden>
-        <label for="username">账号（可选）</label><input id="username">
-        <label for="password">密码（可选）</label><input id="password" type="password">
-        <label for="cookie">原始 Cookie header（可选）</label><textarea id="cookie"></textarea>
-        <label><input id="manual" type="checkbox" style="width:auto"> 我已在浏览器中手动登录</label>
-        <button id="submitAuth">提交认证并继续</button>
+  <div class="frame">
+    <aside class="rail">
+      <div class="concept-mark">
+        <div class="mark" data-logo="void-gate">
+          <svg viewBox="70 50 145 145" role="img" aria-label="Void Gate 标志">
+            <rect class="void-gate-blue" x="78" y="58" width="6" height="122" fill="#4094FF"></rect>
+            <rect class="void-gate-blue" x="78" y="174" width="122" height="6" fill="#4094FF"></rect>
+            <rect class="void-gate-blue" x="78" y="58" width="74" height="6" fill="#4094FF"></rect>
+            <rect class="void-gate-blue" x="168" y="58" width="32" height="6" fill="#4094FF"></rect>
+            <rect class="void-gate-blue" x="194" y="58" width="6" height="58" fill="#4094FF"></rect>
+            <circle class="void-gate-witness" cx="185" cy="137" r="9" fill="#FAAB47"></circle>
+          </svg>
+        </div>
+        <div><strong>Outis Agent</strong><small>VOID GATE · 运行标志</small></div>
       </div>
-      <div id="inputPanel" class="auth" hidden>
-        <label for="userInput">Agent 请求的输入</label><textarea id="userInput"></textarea>
-        <button id="submitInput">提交输入并继续</button>
+
+      <h2>无名执行者</h2>
+      <div class="identity">
+        <div class="greek">οὔτις</div>
+        <p>身份可隐去，行动必须留痕。</p>
       </div>
-    </section>
-    <section>
-      <h2>对话</h2>
-      <div id="dialogue"></div>
-      <h2>实时日志</h2>
-      <pre id="log"></pre>
-    </section>
+
+      <h2>运行上下文</h2>
+      <div class="rail-form">
+        <label for="target">精确域名<input id="target" autocomplete="url" placeholder="app.example.com"></label>
+        <label for="identity">浏览器身份
+          <select id="identity">
+            <option value="anonymous">匿名 · anonymous</option>
+            <option value="account_a">账号 A · account_a</option>
+            <option value="account_b">账号 B · account_b</option>
+          </select>
+        </label>
+        <label for="task">研究任务<textarea id="task">在授权范围内做一次单站点侦察，先不要提交表单。</textarea></label>
+      </div>
+      <section class="model-settings">
+        <h2>模型设置</h2>
+        <div class="rail-form">
+          <label for="apiKey">API Key<input id="apiKey" type="password" autocomplete="off" placeholder="留空则保留已保存 Key"></label>
+          <label for="baseUrl">Base URL<input id="baseUrl" autocomplete="url" placeholder="https://openrouter.ai/api/v1"></label>
+          <label for="modelName">Model<input id="modelName" autocomplete="off" placeholder="openai/gpt-4o-mini"></label>
+          <button class="btn" id="saveSettings" type="button">保存模型设置</button>
+          <p class="settings-status" id="settingsStatus">正在读取设置…</p>
+        </div>
+      </section>
+      <div class="rail-list">
+        <div class="rail-row"><span>身份</span><b id="identityReadout">匿名</b></div>
+        <div class="rail-row"><span>范围</span><b>精确主机</b></div>
+        <div class="rail-row"><span>模式</span><b>低风险只读</b></div>
+        <div class="rail-row"><span>模型</span><b id="apiKeyReadout">API Key · 读取中</b></div>
+      </div>
+      <div class="rail-foot">名字不是证据。<br>只留下行动、边界和见证。</div>
+    </aside>
+
+    <header class="topbar">
+      <div class="run-meta">
+        <span class="state" id="runState">未开始</span>
+        <span id="runMeta">尚未创建 Run</span>
+        <span>真实目标模式</span>
+      </div>
+      <div class="top-actions">
+        <button class="btn ghost" id="stop" disabled>停止</button>
+        <button class="btn primary" id="start">开始侦察</button>
+      </div>
+    </header>
+
+    <main class="center">
+      <section class="hero">
+        <div>
+          <div class="caption">未命名协议 / 实时研究</div>
+          <h1>名字可以消失，<br><em>行动不能。</em></h1>
+          <p>Outis 不是一个会说话的头像，而是一条可审阅的执行轨迹。Agent 先观察，再在认证或主动动作的边界处等待你的决定。</p>
+        </div>
+        <div class="target">
+          <div class="caption">目标锁定</div>
+          <strong id="targetDisplay">等待输入精确域名</strong>
+          <small id="scopeDisplay">只允许这个主机 · 不自动扩展子域名</small>
+        </div>
+      </section>
+
+      <section class="stats">
+        <div class="stat"><span>观察记录</span><b id="obs">00</b><div class="progress"><i id="bar"></i></div></div>
+        <div class="stat"><span>API KEY</span><b class="compact" id="apiKeyStatus">读取中…</b><span id="apiKeySource">由本地设置或环境变量读取</span></div>
+        <div class="stat"><span>候选状态</span><b class="compact" id="candidate">等待观察</b><span id="candidateNote">当前不宣称存在漏洞</span></div>
+      </section>
+
+      <section class="conversation">
+        <div class="section-head"><h2>Agent / 用户轨迹</h2><span>单一 DeepAgent</span></div>
+        <div class="dialogue" id="dialogue"><div class="empty" id="dialogueEmpty">创建 Run 后，对话和工具解释会出现在这里。</div></div>
+      </section>
+
+      <section class="approval" id="approval" hidden>
+        <div class="approval-head">
+          <div><h2 id="approvalTitle">需要你的认证决定</h2><p id="approvalLead">Agent 已暂停，当前 Run 的上下文不会丢失。</p></div>
+          <button class="close" id="closeApproval">暂时隐藏</button>
+        </div>
+        <div class="request" id="approvalRequest">认证请求详情将在这里显示。</div>
+        <div class="auth-fields" id="authFields" hidden>
+          <div class="auth-grid">
+            <label for="username">账号（可选）<input id="username" autocomplete="username"></label>
+            <label for="password">密码（可选）<input id="password" type="password" autocomplete="current-password"></label>
+          </div>
+          <label for="cookie">原始 Cookie header（可选）<textarea id="cookie" placeholder="例如：session=opaque-value; theme=dark"></textarea></label>
+          <label class="check"><input id="manual" type="checkbox"> 我已在当前身份的浏览器中手动登录</label>
+        </div>
+        <p class="approval-hint" id="approvalHint">可以提交账号密码、原始 Cookie header，或在浏览器中手动登录。秘密不会写入对话、事件日志或报告。</p>
+        <div class="approval-actions">
+          <button class="btn primary" id="submitAuth">保存认证并继续</button>
+          <button class="btn ghost" id="rejectAuth">保持暂停</button>
+        </div>
+      </section>
+    </main>
+
+    <aside class="right">
+      <div class="trace-title"><h2>实时见证日志</h2><span>SSE · 按序</span></div>
+      <div class="trace" id="trace"><div class="empty" id="traceEmpty">Run 开始后，事件会按序落在这里。</div></div>
+      <div class="evidence-box">
+        <h2>证据 / 不可变引用</h2>
+        <div class="evidence" id="evidence">
+          <div class="evidence-row"><code>—</code><span>等待第一条观察</span></div>
+        </div>
+      </div>
+      <details class="raw-log"><summary>原始事件流</summary><pre id="rawLog">尚未收到事件。</pre></details>
+      <p class="foot">事件先落盘，再推送到浏览器。<br>秘密永远不会进入见证日志。</p>
+    </aside>
   </div>
-</main>
-<script>
-  let runId = null, source = null;
-  const $ = id => document.getElementById(id);
-  const log = value => { $('log').textContent += value + "\n"; $('log').scrollTop = $('log').scrollHeight; };
-  const message = (role, value) => { const node = document.createElement('div'); node.className = 'message ' + (role === 'user' ? 'user' : 'agent'); node.textContent = value; $('dialogue').appendChild(node); $('dialogue').scrollTop = $('dialogue').scrollHeight; };
-  const status = value => { $('status').textContent = value; };
-  async function json(url, options) { const r = await fetch(url, options); const body = await r.json(); if (!r.ok) throw new Error(body.error || r.statusText); return body; }
-  function connectEvents() {
-    if (source) source.close();
-    source = new EventSource('/api/runs/' + runId + '/events');
-    const eventKinds = ['run.created','run.state','turn.state','message','tool.call','tool.result','auth.required','auth.saved','error','candidate','report'];
-    eventKinds.forEach(kind => source.addEventListener(kind, event => {
-      log(event.data);
-      const data = JSON.parse(event.data);
-      if (kind === 'message' && data.message) { message(data.data && data.data.role === 'user' ? 'user' : 'agent', data.message); }
-      if (kind === 'auth.required') { $('authPanel').hidden = false; status(data.message || '等待认证'); }
-      if (kind === 'turn.state' && data.data && data.data.state === 'waiting_user') { $('inputPanel').hidden = false; status('等待用户输入'); }
-    }));
-    source.onerror = () => status('事件流断开，刷新后可从历史事件继续');
-  }
-  $('start').onclick = async () => { try { const run = await json('/api/runs', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({target_host:$('target').value, identity:$('identity').value}) }); runId = run.id; connectEvents(); await json('/api/runs/'+runId+'/start', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({input:$('task').value}) }); status('运行中 '+runId); } catch (e) { status(e.message); } };
-  $('stop').onclick = async () => { if (!runId) return; try { await json('/api/runs/'+runId+'/stop', { method:'POST' }); status('已停止'); } catch (e) { status(e.message); } };
-  $('submitAuth').onclick = async () => { if (!runId) return; try { await json('/api/runs/'+runId+'/auth', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:$('username').value,password:$('password').value,cookie_header:$('cookie').value,manual_login:$('manual').checked}) }); $('password').value=''; $('cookie').value=''; $('authPanel').hidden=true; status('认证已提交，继续运行'); } catch (e) { status(e.message); } };
-  $('submitInput').onclick = async () => { if (!runId) return; try { await json('/api/runs/'+runId+'/input', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({input:$('userInput').value}) }); $('userInput').value=''; $('inputPanel').hidden=true; status('输入已提交，继续运行'); } catch (e) { status(e.message); } };
-</script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    let runId = null;
+    let source = null;
+    let observations = 0;
+    let eventCount = 0;
+    const $ = id => document.getElementById(id);
+
+    const identityNames = { anonymous: "匿名", account_a: "账号 A", account_b: "账号 B" };
+    const stateNames = {
+      created: "未开始", active: "运行中", completed: "已完成", failed: "失败", canceled: "已停止",
+      idle: "待机", running: "运行中", waiting_auth: "等待认证", waiting_user: "等待人工决定",
+      completed_turn: "已完成", failed_turn: "失败", canceled_turn: "已停止"
+    };
+
+    function notify(value) {
+      const toast = $("toast");
+      toast.textContent = value;
+      toast.classList.add("show");
+      window.clearTimeout(notify.timer);
+      notify.timer = window.setTimeout(() => toast.classList.remove("show"), 2800);
+    }
+
+    function formatTime(value) {
+      if (!value) return "现在";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "现在";
+      return date.toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    function displayTarget(value) {
+      const host = String(value || "").trim();
+      $("targetDisplay").textContent = host ? (host.startsWith("http") ? host : "https://" + host) : "等待输入精确域名";
+      $("scopeDisplay").textContent = host ? "精确主机已锁定 · 不自动扩展子域名" : "只允许这个主机 · 不自动扩展子域名";
+    }
+
+    function setState(runState, turnState, run) {
+      const state = $("runState");
+      const key = turnState === "waiting_auth" || turnState === "waiting_user" ? turnState : runState;
+      state.textContent = stateNames[key] || key || "未知状态";
+      state.classList.toggle("wait", key === "waiting_auth" || key === "waiting_user");
+      state.classList.toggle("error", key === "failed");
+      $("stop").disabled = !runId || ["completed", "failed", "canceled"].includes(runState);
+      if (run) {
+        $("runMeta").textContent = `${run.id} / ${identityNames[run.identity] || run.identity}`;
+      }
+    }
+
+    function clearPanel(container, emptyId) {
+      const empty = $(emptyId);
+      if (empty) empty.remove();
+      return container;
+    }
+
+    function addBubble(role, content, timestamp, toolName) {
+      if (!content) return;
+      const container = clearPanel($("dialogue"), "dialogueEmpty");
+      const bubble = document.createElement("div");
+      bubble.className = "bubble" + (role === "user" ? " user" : role === "error" ? " error" : "");
+      const meta = document.createElement("small");
+      meta.textContent = `${role === "user" ? "你" : "OUTIS"}${toolName ? " · " + toolName : ""} · ${formatTime(timestamp)}`;
+      bubble.append(meta, document.createTextNode(content));
+      container.appendChild(bubble);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function addEvent(name, copy, timestamp, kind) {
+      const container = clearPanel($("trace"), "traceEmpty");
+      const event = document.createElement("div");
+      event.className = "event" + (kind ? " " + kind : "");
+      const time = document.createElement("time");
+      time.textContent = formatTime(timestamp);
+      const body = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = name;
+      const detail = document.createElement("p");
+      detail.textContent = copy || "";
+      body.append(title, detail);
+      event.append(time, body);
+      container.prepend(event);
+    }
+
+    function addEvidence(id, copy) {
+      const container = $("evidence");
+      if (container.children.length === 1 && container.firstElementChild.querySelector("code").textContent === "—") container.innerHTML = "";
+      const row = document.createElement("div");
+      row.className = "evidence-row";
+      const code = document.createElement("code");
+      code.textContent = id || `ev_${String(container.children.length + 1).padStart(2, "0")}`;
+      const value = document.createElement("span");
+      value.textContent = copy || "已记录观察";
+      row.append(code, value);
+      container.prepend(row);
+      while (container.children.length > 6) container.lastElementChild.remove();
+    }
+
+    function appendRaw(event) {
+      eventCount += 1;
+      const raw = $("rawLog");
+      const line = JSON.stringify(event);
+      raw.textContent = raw.textContent === "尚未收到事件。" ? line : raw.textContent + "\n" + line;
+      raw.scrollTop = raw.scrollHeight;
+    }
+
+    function requestText(request) {
+      if (!request) return "认证请求 · 目标需要身份验证";
+      const lines = [request.url || "当前浏览器页面", `身份: ${identityNames[request.identity] || request.identity || $("identity").value}`];
+      if (Array.isArray(request.methods) && request.methods.length) lines.push(`可用方式: ${request.methods.join(" / ")}`);
+      return lines.join("\n");
+    }
+
+    function showAuth(request) {
+      $("approval").hidden = false;
+      $("authFields").hidden = false;
+      $("approvalTitle").textContent = "需要你的认证决定";
+      $("approvalLead").textContent = "Agent 已暂停，当前 Run 的上下文不会丢失。";
+      $("approvalRequest").textContent = requestText(request);
+      $("approvalHint").textContent = "可以提交账号密码、原始 Cookie header，或在浏览器中手动登录。秘密不会写入对话、事件日志或报告。";
+      $("submitAuth").hidden = false;
+      $("approval").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      notify("目标要求认证，Run 已暂停");
+    }
+
+    function showUserPause(message) {
+      $("approval").hidden = false;
+      $("authFields").hidden = true;
+      $("approvalTitle").textContent = "需要你的人工决定";
+      $("approvalLead").textContent = "当前动作已停在边界处，等待控制面输入。";
+      $("approvalRequest").textContent = message || "Agent 请求一个需要人工确认的动作。";
+      $("approvalHint").textContent = "当前页面只会提交结构化认证输入；未提供认证时，Run 会继续保持暂停。";
+      $("submitAuth").hidden = true;
+      $("approval").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      notify("Run 等待人工决定");
+    }
+
+    function hideApproval() { $("approval").hidden = true; }
+
+    function updateCandidate(candidate) {
+      if (!candidate) return;
+      const names = { observed: "已观察", candidate: "候选", awaiting_review: "等待复核", confirmed: "已确认", rejected: "已拒绝", out_of_scope: "超出范围" };
+      $("candidate").textContent = names[candidate.status] || candidate.status || "等待观察";
+      $("candidateNote").textContent = candidate.summary || (candidate.status === "observed" ? "当前不宣称存在漏洞" : "请回到证据逐条复核");
+    }
+
+    function handleEvent(event) {
+      appendRaw(event);
+      const data = event.data || {};
+      if (event.kind === "run.created") {
+        displayTarget(data.target_host || $("target").value);
+        $("identityReadout").textContent = identityNames[data.identity] || data.identity || "匿名";
+        addEvent("run.created", "Run 已创建 · 精确主机范围已锁定", event.timestamp, "ok");
+      } else if (event.kind === "run.state" || event.kind === "turn.state") {
+        setState(data.run_state || (event.kind === "run.state" ? event.message : undefined), data.turn_state || (event.kind === "turn.state" ? event.message : undefined));
+        addEvent(event.kind, event.message || "状态已更新", event.timestamp, event.message === "failed" ? "error" : "");
+      } else if (event.kind === "message") {
+        const role = data.role === "user" ? "user" : "agent";
+        addBubble(role, event.message || data.content, event.timestamp, data.tool_name);
+        if (role !== "user") addEvent(data.tool_name || "agent.message", "Agent 已写入一条可审阅说明", event.timestamp, "ok");
+      } else if (event.kind === "tool.call" || event.kind === "tool.result") {
+        const toolName = data.tool_name || event.message || "tool";
+        const detail = data.url ? `${data.url}${data.status_code ? " · " + data.status_code : ""}` : "工具结果已写入事件流";
+        addEvent(toolName, detail, event.timestamp, event.kind === "tool.result" ? "ok" : "");
+        observations += 1;
+        $("obs").textContent = String(observations).padStart(2, "0");
+        $("bar").style.width = `${Math.min(92, observations * 12)}%`;
+        addEvidence(`ev_${String(observations).padStart(2, "0")}`, `${toolName} · ${detail}`);
+      } else if (event.kind === "auth.required") {
+        showAuth(data.request);
+        addEvent("auth.required", "目标要求认证 · 等待你的输入", event.timestamp, "warn");
+      } else if (event.kind === "auth.saved") {
+        hideApproval();
+        addEvent("auth.saved", "认证方式已保存 · 原文不会进入日志", event.timestamp, "ok");
+      } else if (event.kind === "candidate") {
+        updateCandidate(data.candidate);
+        addEvent("candidate", event.message || "候选状态已更新", event.timestamp, "");
+      } else if (event.kind === "report") {
+        addEvent("report", "最简报告已写入本地数据目录", event.timestamp, "ok");
+      } else if (event.kind === "error") {
+        addBubble("error", event.message || "运行失败", event.timestamp);
+        addEvent("error", event.message || "运行失败", event.timestamp, "error");
+        notify(event.message || "运行失败");
+      }
+    }
+
+    function connectEvents() {
+      if (source) source.close();
+      source = new EventSource(`/api/runs/${encodeURIComponent(runId)}/events`);
+      const kinds = ["run.created", "run.state", "turn.state", "message", "tool.call", "tool.result", "auth.required", "auth.saved", "error", "candidate", "report"];
+      kinds.forEach(kind => source.addEventListener(kind, event => {
+        try { handleEvent({ kind, ...JSON.parse(event.data) }); } catch (_) { notify("事件格式无法解析"); }
+      }));
+      source.onerror = () => { if (runId) notify("事件流暂时断开，刷新后可从历史事件继续"); };
+    }
+
+    async function json(url, options) {
+      const response = await fetch(url, options);
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || response.statusText);
+      return body;
+    }
+
+    function applyModelSettings(value) {
+      const settings = value || {};
+      if (settings.base_url) $("baseUrl").value = settings.base_url;
+      if (settings.model) $("modelName").value = settings.model;
+      $("apiKey").value = "";
+      const configured = Boolean(settings.api_key_configured);
+      const sourceNames = { settings: "Web 设置", environment: "环境变量", none: "未配置" };
+      const source = sourceNames[settings.api_key_source] || "未知来源";
+      $("apiKeyStatus").textContent = configured ? "已接入 · 遮罩" : "未配置";
+      $("apiKeySource").textContent = configured ? `来源：${source}` : "请在这里保存 API Key";
+      $("apiKeyReadout").textContent = configured ? `API Key · ${source}` : "API Key · 未配置";
+      $("settingsStatus").textContent = configured ? `已加载 · ${source}` : "尚未配置 API Key";
+    }
+
+    async function loadModelSettings() {
+      try {
+        const value = await json("/api/settings");
+        applyModelSettings(value);
+      } catch (error) {
+        $("settingsStatus").textContent = "真实模式设置未连接";
+        if (error.message !== "model settings are not configured") notify(error.message || "读取模型设置失败");
+      }
+    }
+
+    async function saveModelSettings() {
+      const payload = {
+        base_url: $("baseUrl").value.trim(),
+        model: $("modelName").value.trim()
+      };
+      const apiKey = $("apiKey").value;
+      if (apiKey) payload.api_key = apiKey;
+      $("saveSettings").disabled = true;
+      try {
+        const value = await json("/api/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        applyModelSettings(value);
+        notify("模型设置已保存");
+      } catch (error) {
+        notify(error.message || "保存模型设置失败");
+      } finally {
+        $("saveSettings").disabled = false;
+      }
+    }
+
+    async function startRun() {
+      const target = $("target").value.trim();
+      const input = $("task").value.trim();
+      if (!target || !input) { notify("请先填写精确域名和研究任务"); return; }
+      $("start").disabled = true;
+      $("stop").disabled = false;
+      try {
+        const run = await json("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target_host: target, identity: $("identity").value }) });
+        runId = run.id;
+        observations = 0;
+        eventCount = 0;
+        $("obs").textContent = "00";
+        $("bar").style.width = "0%";
+        $("rawLog").textContent = "尚未收到事件。";
+        $("evidence").innerHTML = '<div class="evidence-row"><code>—</code><span>等待第一条观察</span></div>';
+        $("dialogue").innerHTML = "";
+        $("trace").innerHTML = "";
+        displayTarget(target);
+        $("identityReadout").textContent = identityNames[$("identity").value];
+        setState(run.state, run.turn && run.turn.state, run);
+        connectEvents();
+        await json(`/api/runs/${encodeURIComponent(runId)}/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ input }) });
+        notify("Run 已启动，正在记录行动");
+      } catch (error) {
+        $("start").disabled = false;
+        $("stop").disabled = true;
+        setState("failed", "failed");
+        notify(error.message);
+      }
+    }
+
+    async function stopRun() {
+      if (!runId) return;
+      try { await json(`/api/runs/${encodeURIComponent(runId)}/stop`, { method: "POST" }); notify("Run 已停止"); }
+      catch (error) { notify(error.message); }
+    }
+
+    async function submitAuth() {
+      if (!runId) return;
+      const username = $("username").value;
+      const password = $("password").value;
+      const cookie = $("cookie").value;
+      const manual = $("manual").checked;
+      if (!username && !password && !cookie && !manual) { notify("请提供一种认证方式，或选择手动登录"); return; }
+      $("submitAuth").disabled = true;
+      try {
+        await json(`/api/runs/${encodeURIComponent(runId)}/auth`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password, cookie_header: cookie, manual_login: manual }) });
+        $("password").value = "";
+        $("cookie").value = "";
+        $("manual").checked = false;
+        hideApproval();
+        notify("认证已提交，继续当前 Run");
+      } catch (error) { notify(error.message); }
+      finally { $("submitAuth").disabled = false; }
+    }
+
+    $("target").addEventListener("input", event => displayTarget(event.target.value));
+    $("identity").addEventListener("change", event => { $("identityReadout").textContent = identityNames[event.target.value]; });
+    $("start").addEventListener("click", startRun);
+    $("stop").addEventListener("click", stopRun);
+    $("submitAuth").addEventListener("click", submitAuth);
+    $("closeApproval").addEventListener("click", hideApproval);
+    $("rejectAuth").addEventListener("click", () => { hideApproval(); notify("保持暂停，未提交任何认证信息"); });
+    $("saveSettings").addEventListener("click", saveModelSettings);
+    loadModelSettings();
+  </script>
 </body>
 </html>

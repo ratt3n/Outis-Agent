@@ -4,12 +4,14 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/ratt3n/Outis-Agent/src/credentials"
 	"github.com/ratt3n/Outis-Agent/src/domain"
+	"github.com/ratt3n/Outis-Agent/src/settings"
 	"github.com/ratt3n/Outis-Agent/src/tools"
 )
 
@@ -74,6 +76,71 @@ func TestNewSharesConfiguredEventStoreWithController(t *testing.T) {
 	}
 	if got := events.EventsForRun(run.ID); len(got) != 1 || got[0].Kind != domain.EventRunCreated {
 		t.Fatalf("shared event store = %#v, want run.created", got)
+	}
+}
+
+func TestRuntimeBuilderUsesLatestModelSettingsSnapshot(t *testing.T) {
+	store, err := settings.NewFileStore(filepath.Join(t.TempDir(), "settings.json"), settings.Options{
+		Defaults: settings.ModelSettings{BaseURL: "https://default.example/v1", ModelName: "default"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(settings.Update{APIKey: "sk-current", BaseURL: "https://api.example/v1", ModelName: "model-current"}); err != nil {
+		t.Fatal(err)
+	}
+	builder := &runtimeBuilder{cfg: Config{
+		Model:         ModelConfig{APIKeyEnv: "MISSING", BaseURL: "https://old.example/v1", ModelName: "old"},
+		ModelSettings: store,
+	}}
+	got, err := builder.modelConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.APIKey != "sk-current" || got.BaseURL != "https://api.example/v1" || got.ModelName != "model-current" {
+		t.Fatalf("model config = %#v", got)
+	}
+}
+
+func TestRuntimeBuilderPreservesDirectAPIKeyWhenSettingsKeyIsAbsent(t *testing.T) {
+	store, err := settings.NewFileStore(filepath.Join(t.TempDir(), "settings.json"), settings.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	builder := &runtimeBuilder{cfg: Config{
+		Model:         ModelConfig{APIKey: "direct-key", BaseURL: "https://old.example/v1", ModelName: "old"},
+		ModelSettings: store,
+	}}
+	got, err := builder.modelConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.APIKey != "direct-key" {
+		t.Fatalf("model config API key = %q, want direct fallback", got.APIKey)
+	}
+}
+
+func TestRuntimeBuilderFreezesModelSettingsWhenCreatingEngine(t *testing.T) {
+	store, err := settings.NewFileStore(filepath.Join(t.TempDir(), "settings.json"), settings.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(settings.Update{APIKey: "key-before-start", ModelName: "model-before-start"}); err != nil {
+		t.Fatal(err)
+	}
+	builder := &runtimeBuilder{cfg: Config{ModelSettings: store}}
+	engine, err := builder.newLazyEngine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(settings.Update{APIKey: "key-after-create", ModelName: "model-after-create"}); err != nil {
+		t.Fatal(err)
+	}
+	if engine.modelConfig.APIKey != "key-before-start" || engine.modelConfig.ModelName != "model-before-start" {
+		t.Fatalf("engine model config changed after creation: %#v", engine.modelConfig)
+	}
+	if secrets := engine.EventSecrets(); len(secrets) != 1 || secrets[0] != "key-before-start" {
+		t.Fatalf("engine secrets = %#v", secrets)
 	}
 }
 

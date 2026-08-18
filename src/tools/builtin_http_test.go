@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -106,52 +107,8 @@ func TestHTTPProviderUsesStoredBasicAuth(t *testing.T) {
 		}, nil
 	})})
 	provided, err := provider.Tools(context.Background(), RunContext{
-		RunID:         "run-basic-auth",
-		Identity:      domain.IdentityAccountA,
-		Scope:         scope,
-		Credentials:   store,
-		CredentialRef: ref,
-	})
-	if err != nil {
-		t.Fatalf("Tools: %v", err)
-	}
-	if _, err := provided[0].(tool.InvokableTool).InvokableRun(context.Background(), `{"url":"https://app.example.com/private"}`); err != nil {
-		t.Fatalf("InvokableRun: %v", err)
-	}
-}
-
-func TestHTTPProviderReadsCredentialRefAfterRunResume(t *testing.T) {
-	scope, err := domain.NewScope("app.example.com")
-	if err != nil {
-		t.Fatalf("NewScope: %v", err)
-	}
-	store, err := credentials.NewFileStore(t.TempDir() + "/credentials.json")
-	if err != nil {
-		t.Fatalf("NewFileStore: %v", err)
-	}
-	oldRef, err := store.Save(domain.IdentityAccountA, credentials.Credential{CookieHeader: "session=old"})
-	if err != nil {
-		t.Fatalf("Save old credential: %v", err)
-	}
-	newRef, err := store.Save(domain.IdentityAccountA, credentials.Credential{CookieHeader: "session=new"})
-	if err != nil {
-		t.Fatalf("Save new credential: %v", err)
-	}
-	provider := NewHTTPProvider(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if got := r.Header.Get("Cookie"); got != "session=new" {
-			t.Errorf("Cookie = %q, want resumed credential", got)
-		}
-		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(strings.NewReader("ok")), Request: r}, nil
-	})})
-	provided, err := provider.Tools(context.Background(), RunContext{
-		RunID:         "run-resume-credential",
-		Identity:      domain.IdentityAccountA,
-		Scope:         scope,
-		Credentials:   store,
-		CredentialRef: oldRef,
-		CredentialRefProvider: func() credentials.CredentialRef {
-			return newRef
-		},
+		RunID: "run-basic-auth", Identity: domain.IdentityAccountA, Scope: scope,
+		Credentials: store, CredentialRef: ref,
 	})
 	if err != nil {
 		t.Fatalf("Tools: %v", err)
@@ -294,6 +251,50 @@ func TestHTTPProviderRechecksAuthenticationWhenStoredCredentialIsRejected(t *tes
 	_, err = tools[0].(tool.InvokableTool).InvokableRun(context.Background(), `{"url":"https://app.example.com/private"}`)
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "authentication") {
 		t.Fatalf("stale credential error = %v, want an authentication interrupt", err)
+	}
+}
+
+func TestHTTPProviderReadsCredentialReferenceAfterRunAuthenticationResume(t *testing.T) {
+	scope, err := domain.NewScope("app.example.com")
+	if err != nil {
+		t.Fatalf("NewScope: %v", err)
+	}
+	store, err := credentials.NewFileStore(t.TempDir() + "/credentials.json")
+	if err != nil {
+		t.Fatalf("NewFileStore: %v", err)
+	}
+	var currentRef credentials.CredentialRef
+	provider := NewHTTPProvider(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if got := r.Header.Get("Cookie"); got != "session=after-resume" {
+			return nil, fmt.Errorf("Cookie header = %q, want resumed credential", got)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Body:       io.NopCloser(strings.NewReader("ok")),
+			Header:     make(http.Header),
+			Request:    r,
+		}, nil
+	})})
+	tools, err := provider.Tools(context.Background(), RunContext{
+		RunID:       "run-1",
+		Identity:    domain.IdentityAccountA,
+		Scope:       scope,
+		Credentials: store,
+		CredentialRefSource: func() credentials.CredentialRef {
+			return currentRef
+		},
+	})
+	if err != nil {
+		t.Fatalf("Tools: %v", err)
+	}
+	ref, err := store.Save(domain.IdentityAccountA, credentials.Credential{CookieHeader: "session=after-resume"})
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	currentRef = ref
+	if _, err := tools[0].(tool.InvokableTool).InvokableRun(context.Background(), `{"url":"https://app.example.com/private"}`); err != nil {
+		t.Fatalf("InvokableRun after credential update: %v", err)
 	}
 }
 

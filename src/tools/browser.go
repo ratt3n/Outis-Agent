@@ -162,7 +162,7 @@ func (p *BrowserProvider) Tools(ctx context.Context, run RunContext) ([]tool.Bas
 	login, err := inferBrowserTool("browser_login", "Use the saved credential for the current identity to log in; never put a password or Cookie header in tool arguments.", func(ctx context.Context, _ struct{}) (map[string]any, error) {
 		wasInterrupted, _, _ := tool.GetInterruptState[browserLoginState](ctx)
 		isTarget, hasResumeData, resume := authResumeFromContext(ctx)
-		credentialRef := run.currentCredentialRef()
+		credentialRef := run.credentialReference()
 		manualLogin := false
 		if wasInterrupted {
 			if !isTarget {

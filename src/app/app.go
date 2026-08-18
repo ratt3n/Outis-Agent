@@ -19,11 +19,13 @@ import (
 	"github.com/ratt3n/Outis-Agent/src/credentials"
 	"github.com/ratt3n/Outis-Agent/src/domain"
 	"github.com/ratt3n/Outis-Agent/src/runtime"
+	"github.com/ratt3n/Outis-Agent/src/settings"
 	srctools "github.com/ratt3n/Outis-Agent/src/tools"
 	"github.com/ratt3n/Outis-Agent/src/web"
 )
 
 type ModelConfig struct {
+	APIKey          string
 	APIKeyEnv       string
 	BaseURL         string
 	ModelName       string
@@ -36,6 +38,7 @@ type Config struct {
 	EventStore      *domain.MemoryEventStore
 	ChatModel       model.ChatModel
 	Model           ModelConfig
+	ModelSettings   settings.Store
 	MaxIterations   int
 	Instruction     string
 	ReportDir       string
@@ -100,7 +103,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		CredentialStore: cfg.Credentials,
 		ReportDir:       cfg.ReportDir,
 		EngineFactory: control.EngineFactoryFunc(func(_ context.Context, run domain.Run) (control.Engine, error) {
-			return &lazyEngine{builder: builder}, nil
+			return builder.newLazyEngine()
 		}),
 	})
 	if err != nil {
@@ -108,7 +111,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	}
 	builder.eventSink = controller.EventSink()
 	builder.controller = controller
-	return &App{Controller: controller, Server: web.NewServer(controller), EventStore: eventStore}, nil
+	return &App{Controller: controller, Server: web.NewServer(controller, cfg.ModelSettings), EventStore: eventStore}, nil
 }
 
 type runtimeBuilder struct {
@@ -122,15 +125,27 @@ type runtimeBuilder struct {
 }
 
 func (b *runtimeBuilder) build(ctx context.Context, run domain.Run) (*runtime.Runtime, error) {
+	return b.buildWithCredentialSource(ctx, run, nil)
+}
+
+func (b *runtimeBuilder) buildWithCredentialSource(ctx context.Context, run domain.Run, source func() credentials.CredentialRef) (*runtime.Runtime, error) {
+	modelConfig, err := b.modelConfig()
+	if err != nil {
+		return nil, err
+	}
+	return b.buildWithModelConfig(ctx, run, source, modelConfig)
+}
+
+func (b *runtimeBuilder) buildWithModelConfig(ctx context.Context, run domain.Run, source func() credentials.CredentialRef, modelConfig ModelConfig) (*runtime.Runtime, error) {
 	chatModel := b.cfg.ChatModel
 	if chatModel == nil {
 		var err error
-		chatModel, err = NewChatModel(ctx, b.cfg.Model)
+		chatModel, err = NewChatModel(ctx, modelConfig)
 		if err != nil {
 			return nil, err
 		}
 	}
-	toolValues, err := b.tools(ctx, run)
+	toolValues, err := b.toolsWithCredentialSource(ctx, run, source)
 	if err != nil {
 		return nil, fmt.Errorf("build run tools: %w", err)
 	}
@@ -144,7 +159,43 @@ func (b *runtimeBuilder) build(ctx context.Context, run domain.Run) (*runtime.Ru
 	})
 }
 
+func (b *runtimeBuilder) modelConfig() (ModelConfig, error) {
+	if b == nil {
+		return ModelConfig{}, fmt.Errorf("runtime builder is nil")
+	}
+	config := b.cfg.Model
+	if b.cfg.ModelSettings == nil {
+		return config, nil
+	}
+	snapshot, err := b.cfg.ModelSettings.Snapshot()
+	if err != nil {
+		return ModelConfig{}, fmt.Errorf("load model settings: %w", err)
+	}
+	if strings.TrimSpace(snapshot.APIKey) != "" {
+		config.APIKey = snapshot.APIKey
+	}
+	if strings.TrimSpace(snapshot.BaseURL) != "" {
+		config.BaseURL = snapshot.BaseURL
+	}
+	if strings.TrimSpace(snapshot.ModelName) != "" {
+		config.ModelName = snapshot.ModelName
+	}
+	return config, nil
+}
+
+func (b *runtimeBuilder) newLazyEngine() (*lazyEngine, error) {
+	modelConfig, err := b.modelConfig()
+	if err != nil {
+		return nil, err
+	}
+	return &lazyEngine{builder: b, modelConfig: modelConfig, modelConfigReady: true}, nil
+}
+
 func (b *runtimeBuilder) tools(ctx context.Context, run domain.Run) ([]tool.BaseTool, error) {
+	return b.toolsWithCredentialSource(ctx, run, nil)
+}
+
+func (b *runtimeBuilder) toolsWithCredentialSource(ctx context.Context, run domain.Run, source func() credentials.CredentialRef) ([]tool.BaseTool, error) {
 	if b == nil || b.registry == nil {
 		return nil, fmt.Errorf("tool registry is not configured")
 	}
@@ -153,21 +204,13 @@ func (b *runtimeBuilder) tools(ctx context.Context, run domain.Run) ([]tool.Base
 		eventSink = b.cfg.EventStore
 	}
 	toolValues, err := b.registry.Tools(ctx, srctools.RunContext{
-		RunID:         run.ID,
-		Identity:      run.Identity,
-		Scope:         run.Scope,
-		Credentials:   b.cfg.Credentials,
-		CredentialRef: credentials.CredentialRef(run.CredentialRef),
-		CredentialRefProvider: func() credentials.CredentialRef {
-			if b.controller != nil {
-				current, err := b.controller.GetRun(run.ID)
-				if err == nil {
-					return credentials.CredentialRef(current.CredentialRef)
-				}
-			}
-			return credentials.CredentialRef(run.CredentialRef)
-		},
-		Events: eventSink,
+		RunID:               run.ID,
+		Identity:            run.Identity,
+		Scope:               run.Scope,
+		Credentials:         b.cfg.Credentials,
+		CredentialRef:       credentials.CredentialRef(run.CredentialRef),
+		CredentialRefSource: source,
+		Events:              eventSink,
 	})
 	if err != nil {
 		return nil, err
@@ -176,9 +219,32 @@ func (b *runtimeBuilder) tools(ctx context.Context, run domain.Run) ([]tool.Base
 }
 
 type lazyEngine struct {
-	mu      sync.Mutex
-	builder *runtimeBuilder
-	runtime *runtime.Runtime
+	mu               sync.Mutex
+	credentialMu     sync.RWMutex
+	credentialRef    credentials.CredentialRef
+	builder          *runtimeBuilder
+	modelConfig      ModelConfig
+	modelConfigReady bool
+	runtime          *runtime.Runtime
+}
+
+func (e *lazyEngine) updateCredentialRef(run domain.Run) {
+	e.credentialMu.Lock()
+	e.credentialRef = credentials.CredentialRef(run.CredentialRef)
+	e.credentialMu.Unlock()
+}
+
+func (e *lazyEngine) currentCredentialRef() credentials.CredentialRef {
+	e.credentialMu.RLock()
+	defer e.credentialMu.RUnlock()
+	return e.credentialRef
+}
+
+func (e *lazyEngine) EventSecrets() []string {
+	if e == nil || strings.TrimSpace(e.modelConfig.APIKey) == "" {
+		return nil
+	}
+	return []string{e.modelConfig.APIKey}
 }
 
 func (e *lazyEngine) ensure(ctx context.Context, run domain.Run) (*runtime.Runtime, error) {
@@ -187,7 +253,15 @@ func (e *lazyEngine) ensure(ctx context.Context, run domain.Run) (*runtime.Runti
 	if e.runtime != nil {
 		return e.runtime, nil
 	}
-	built, err := e.builder.build(ctx, run)
+	modelConfig := e.modelConfig
+	if !e.modelConfigReady {
+		var err error
+		modelConfig, err = e.builder.modelConfig()
+		if err != nil {
+			return nil, err
+		}
+	}
+	built, err := e.builder.buildWithModelConfig(ctx, run, e.currentCredentialRef, modelConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -196,6 +270,7 @@ func (e *lazyEngine) ensure(ctx context.Context, run domain.Run) (*runtime.Runti
 }
 
 func (e *lazyEngine) Start(ctx context.Context, run domain.Run, checkpointID, input string) (runtime.Stream, error) {
+	e.updateCredentialRef(run)
 	engine, err := e.ensure(ctx, run)
 	if err != nil {
 		return nil, err
@@ -204,6 +279,7 @@ func (e *lazyEngine) Start(ctx context.Context, run domain.Run, checkpointID, in
 }
 
 func (e *lazyEngine) Resume(ctx context.Context, run domain.Run, checkpointID, interruptID string, data any) (runtime.Stream, error) {
+	e.updateCredentialRef(run)
 	engine, err := e.ensure(ctx, run)
 	if err != nil {
 		return nil, err
@@ -212,13 +288,16 @@ func (e *lazyEngine) Resume(ctx context.Context, run domain.Run, checkpointID, i
 }
 
 func NewChatModel(ctx context.Context, cfg ModelConfig) (model.ChatModel, error) {
-	envName := strings.TrimSpace(cfg.APIKeyEnv)
-	if envName == "" {
-		envName = "OPENAI_API_KEY"
-	}
-	apiKey := strings.TrimSpace(os.Getenv(envName))
+	apiKey := strings.TrimSpace(cfg.APIKey)
 	if apiKey == "" {
-		return nil, fmt.Errorf("environment variable %s is not set", envName)
+		envName := strings.TrimSpace(cfg.APIKeyEnv)
+		if envName == "" {
+			envName = "OPENAI_API_KEY"
+		}
+		apiKey = strings.TrimSpace(os.Getenv(envName))
+		if apiKey == "" {
+			return nil, fmt.Errorf("environment variable %s is not set", envName)
+		}
 	}
 	baseURL := strings.TrimSpace(cfg.BaseURL)
 	if baseURL == "" {
