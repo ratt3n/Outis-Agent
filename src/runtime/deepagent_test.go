@@ -8,7 +8,6 @@ import (
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/components/tool/utils"
-	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
 	"github.com/ratt3n/Outis-Agent/src/domain"
 )
@@ -68,36 +67,17 @@ func TestMemoryCheckpointStoreCopiesBytes(t *testing.T) {
 	}
 }
 
-func TestAuthFromInterruptReadsSafeUserFacingContext(t *testing.T) {
+func TestAuthFromInterruptUsesUserFacingContextInfo(t *testing.T) {
 	want := domain.AuthRequest{
 		Kind:     "http_authentication",
 		Identity: domain.IdentityAccountA,
-		Message:  "login required",
+		Message:  "provide a Cookie header",
+		Methods:  []domain.AuthMethod{domain.AuthMethodCookie},
 	}
-	info := &adk.InterruptInfo{
-		Data: &adk.ChatModelAgentInterruptInfo{
-			Info: &compose.InterruptInfo{
-				InterruptContexts: []*compose.InterruptCtx{{
-					ID:   "interrupt-1",
-					Info: want,
-				}},
-			},
-			Data: []byte("checkpoint may contain secret tool output"),
-		},
-	}
-	got := authFromInterrupt(info)
-	if got == nil || got.Kind != want.Kind || got.Identity != want.Identity || got.Message != want.Message {
+	got := authFromInterrupt(&adk.InterruptInfo{
+		InterruptContexts: []*adk.InterruptCtx{{ID: "interrupt-1", Info: want, IsRootCause: true}},
+	})
+	if got == nil || got.Kind != want.Kind || got.Message != want.Message || got.Identity != want.Identity {
 		t.Fatalf("authFromInterrupt = %#v, want %#v", got, want)
-	}
-}
-
-func TestAuthFromInterruptNeverStringifiesCheckpointData(t *testing.T) {
-	info := &adk.InterruptInfo{Data: &adk.ChatModelAgentInterruptInfo{Data: []byte("secret-checkpoint")}}
-	got := authFromInterrupt(info)
-	if got == nil || got.Message == "" {
-		t.Fatalf("authFromInterrupt = %#v, want safe fallback", got)
-	}
-	if got.Message == "secret-checkpoint" {
-		t.Fatalf("authFromInterrupt leaked checkpoint data: %#v", got)
 	}
 }

@@ -10,22 +10,18 @@ import (
 )
 
 type RunContext struct {
-	RunID         string
-	Identity      domain.Identity
-	Scope         domain.Scope
-	Credentials   credentials.Store
-	CredentialRef credentials.CredentialRef
-	// CredentialRefProvider lets a long-lived runtime observe a credential
-	// saved while the same Run is paused and resumed.
-	CredentialRefProvider func() credentials.CredentialRef
-	Events                domain.EventSink
+	RunID               string
+	Identity            domain.Identity
+	Scope               domain.Scope
+	Credentials         credentials.Store
+	CredentialRef       credentials.CredentialRef
+	CredentialRefSource func() credentials.CredentialRef
+	Events              domain.EventSink
 }
 
-func (r RunContext) currentCredentialRef() credentials.CredentialRef {
-	if r.CredentialRefProvider != nil {
-		if ref := r.CredentialRefProvider(); ref != "" {
-			return ref
-		}
+func (r RunContext) credentialReference() credentials.CredentialRef {
+	if r.CredentialRefSource != nil {
+		return r.CredentialRefSource()
 	}
 	return r.CredentialRef
 }

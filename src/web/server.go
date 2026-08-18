@@ -11,26 +11,77 @@ import (
 
 	"github.com/ratt3n/Outis-Agent/src/control"
 	"github.com/ratt3n/Outis-Agent/src/domain"
+	"github.com/ratt3n/Outis-Agent/src/settings"
 )
 
 //go:embed static/index.html
 var staticFiles embed.FS
 
 type Server struct {
-	controller *control.Controller
+	controller    *control.Controller
+	modelSettings settings.Store
 }
 
-func NewServer(controller *control.Controller) *Server {
-	return &Server{controller: controller}
+func NewServer(controller *control.Controller, stores ...settings.Store) *Server {
+	var modelSettings settings.Store
+	if len(stores) > 0 {
+		modelSettings = stores[0]
+	}
+	return &Server{controller: controller, modelSettings: modelSettings}
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.handleHealth)
+	mux.HandleFunc("/api/settings", s.handleSettings)
 	mux.HandleFunc("/api/runs", s.handleRuns)
 	mux.HandleFunc("/api/runs/", s.handleRun)
 	mux.HandleFunc("/", s.handleIndex)
 	return mux
+}
+
+type updateSettingsRequest struct {
+	APIKey    string `json:"api_key"`
+	BaseURL   string `json:"base_url"`
+	ModelName string `json:"model"`
+}
+
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	if s == nil || s.modelSettings == nil {
+		writeError(w, http.StatusServiceUnavailable, "model settings are not configured")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		public, err := s.modelSettings.Public()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "read model settings failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, public)
+	case http.MethodPut:
+		var input updateSettingsRequest
+		if err := readJSON(r, &input); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid model settings request")
+			return
+		}
+		if err := s.modelSettings.Update(settings.Update{
+			APIKey:    input.APIKey,
+			BaseURL:   input.BaseURL,
+			ModelName: input.ModelName,
+		}); err != nil {
+			writeError(w, http.StatusBadRequest, "save model settings failed")
+			return
+		}
+		public, err := s.modelSettings.Public()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "read model settings failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, public)
+	default:
+		methodNotAllowed(w)
+	}
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

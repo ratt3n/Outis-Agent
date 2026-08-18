@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 
 	"github.com/cloudwego/eino/components/tool"
+	"github.com/cloudwego/eino/schema"
 	"github.com/ratt3n/Outis-Agent/src/domain"
 )
 
@@ -162,6 +165,57 @@ func (p *MCPProvider) Tools(ctx context.Context, run RunContext) ([]tool.BaseToo
 		scoped = append(scoped, &scopedInvokableTool{inner: invokable, scope: run.Scope})
 	}
 	return scoped, nil
+}
+
+type scopedInvokableTool struct {
+	inner tool.InvokableTool
+	scope domain.Scope
+}
+
+func (t *scopedInvokableTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
+	return t.inner.Info(ctx)
+}
+
+func (t *scopedInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
+	if err := validateMCPArguments(t.scope, argumentsInJSON); err != nil {
+		return "", err
+	}
+	return t.inner.InvokableRun(ctx, argumentsInJSON, opts...)
+}
+
+func validateMCPArguments(scope domain.Scope, raw string) error {
+	var value any
+	if err := json.Unmarshal([]byte(raw), &value); err != nil {
+		return fmt.Errorf("parse tool arguments: %w", err)
+	}
+	if err := validateMCPArgumentValue(scope, value); err != nil {
+		return fmt.Errorf("MCP tool argument is outside exact target host: %w", err)
+	}
+	return nil
+}
+
+func validateMCPArgumentValue(scope domain.Scope, value any) error {
+	switch typed := value.(type) {
+	case map[string]any:
+		for _, nested := range typed {
+			if err := validateMCPArgumentValue(scope, nested); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, nested := range typed {
+			if err := validateMCPArgumentValue(scope, nested); err != nil {
+				return err
+			}
+		}
+	case string:
+		candidate := strings.TrimSpace(typed)
+		parsed, err := url.Parse(candidate)
+		if err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Hostname() != "" {
+			return scope.AllowsURL(candidate)
+		}
+	}
+	return nil
 }
 
 func toolName(candidate tool.BaseTool) string {

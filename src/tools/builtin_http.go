@@ -69,7 +69,7 @@ type httpInterruptState struct {
 
 func (p *HTTPProvider) execute(ctx context.Context, run RunContext, args httpRequestArgs) (httpRequestResult, error) {
 	wasInterrupted, hasState, state := tool.GetInterruptState[httpInterruptState](ctx)
-	credentialRef := run.currentCredentialRef()
+	credentialRef := run.credentialReference()
 	if wasInterrupted {
 		if !hasState {
 			return httpRequestResult{}, tool.StatefulInterrupt(ctx, domain.AuthRequest{

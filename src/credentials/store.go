@@ -30,8 +30,14 @@ type LatestStore interface {
 // report, or other user-visible channel. Empty values are intentionally
 // ignored so that redaction never changes unrelated text.
 func RedactText(value string, credential Credential) string {
-	for _, secret := range []string{credential.Password, credential.CookieHeader} {
-		if secret != "" {
+	return RedactSecrets(value, credential.Password, credential.CookieHeader)
+}
+
+// RedactSecrets replaces each non-empty secret with a stable marker before a
+// value is exposed through an event, report, error, or other user-visible path.
+func RedactSecrets(value string, secrets ...string) string {
+	for _, secret := range secrets {
+		if strings.TrimSpace(secret) != "" {
 			value = strings.ReplaceAll(value, secret, "[redacted]")
 		}
 	}

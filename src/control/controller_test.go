@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ type fakeEngine struct {
 	resumes []any
 	start   runtime.Stream
 	resume  runtime.Stream
+	secrets []string
 }
 
 func (e *fakeEngine) Start(_ context.Context, _ domain.Run, _, input string) (runtime.Stream, error) {
@@ -37,6 +39,12 @@ func (e *fakeEngine) Resume(_ context.Context, _ domain.Run, _, _ string, data a
 	stream := e.resume
 	e.mu.Unlock()
 	return stream, nil
+}
+
+func (e *fakeEngine) EventSecrets() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.secrets...)
 }
 
 type fakeFactory struct{ engine *fakeEngine }
@@ -215,7 +223,7 @@ func TestControllerResumesManualLoginWithExplicitSignal(t *testing.T) {
 
 func TestControllerResumesWaitingUserWithStructuredInput(t *testing.T) {
 	engine := &fakeEngine{
-		start:  &sliceStream{events: []runtime.Event{{Interrupted: true, InterruptID: "input-1"}}},
+		start:  &sliceStream{events: []runtime.Event{{Interrupted: true, InterruptID: "interrupt-input"}}},
 		resume: &sliceStream{events: []runtime.Event{}},
 	}
 	controller, _ := newControllerForTest(t, engine)
@@ -223,17 +231,17 @@ func TestControllerResumesWaitingUserWithStructuredInput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
-	if err := controller.Start(run.ID, "continue after review"); err != nil {
+	if err := controller.Start(run.ID, "choose a path"); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	if !waitForRun(t, controller, run.ID, func(run domain.Run) bool { return run.Turn.State == domain.TurnWaitingUser }) {
 		t.Fatal("run did not enter waiting_user")
 	}
-	if err := controller.SubmitUserInput(run.ID, "continue"); err != nil {
+	if err := controller.SubmitUserInput(run.ID, "continue with the read-only path"); err != nil {
 		t.Fatalf("SubmitUserInput: %v", err)
 	}
-	if len(engine.resumes) != 1 || engine.resumes[0] != "continue" {
-		t.Fatalf("resume data = %#v, want continue", engine.resumes)
+	if len(engine.resumes) != 1 || engine.resumes[0] != "continue with the read-only path" {
+		t.Fatalf("resume data = %#v, want structured input", engine.resumes)
 	}
 }
 
@@ -260,8 +268,7 @@ func TestControllerStopCancelsActiveRun(t *testing.T) {
 }
 
 func TestControllerEventSinkBroadcastsToolEvents(t *testing.T) {
-	engine := &fakeEngine{}
-	controller, _ := newControllerForTest(t, engine)
+	controller, _ := newControllerForTest(t, &fakeEngine{})
 	run, err := controller.CreateRun("app.example.com", domain.IdentityAnonymous)
 	if err != nil {
 		t.Fatalf("CreateRun: %v", err)
@@ -272,21 +279,50 @@ func TestControllerEventSinkBroadcastsToolEvents(t *testing.T) {
 	}
 	defer cancel()
 	if _, err := controller.EventSink().Append(domain.Event{
-		RunID:   run.ID,
-		Kind:    domain.EventToolResult,
-		Message: "http_request",
+		RunID: run.ID, Identity: run.Identity, Kind: domain.EventToolResult, Message: "tool result",
 	}); err != nil {
-		t.Fatalf("Append through controller event sink: %v", err)
+		t.Fatalf("EventSink.Append: %v", err)
 	}
 	select {
 	case event := <-stream:
-		if event.Kind != domain.EventToolResult || event.Message != "http_request" {
-			t.Fatalf("event = %#v, want tool result", event)
+		if event.Kind != domain.EventToolResult || event.Message != "tool result" {
+			t.Fatalf("event = %#v", event)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("controller event sink did not broadcast event")
+		t.Fatal("tool event was not broadcast")
 	}
 }
+
+func TestControllerRedactsEngineSecretsFromErrorsAndEvents(t *testing.T) {
+	secret := "sk-engine-secret"
+	engine := &fakeEngine{
+		secrets: secretSlice(secret),
+		start:   &sliceStream{events: []runtime.Event{{Err: fmt.Errorf("upstream rejected Authorization: %s", secret)}}},
+	}
+	controller, _ := newControllerForTest(t, engine)
+	run, err := controller.CreateRun("app.example.com", domain.IdentityAnonymous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.Start(run.ID, "start"); err != nil && strings.Contains(err.Error(), secret) {
+		t.Fatalf("Start returned engine secret: %v", err)
+	}
+	if !waitForRun(t, controller, run.ID, func(run domain.Run) bool { return run.State == domain.RunFailed }) {
+		t.Fatal("run did not fail")
+	}
+	if _, err := controller.EventSink().Append(domain.Event{RunID: run.ID, Kind: domain.EventMessage, Message: "model echoed " + secret, Data: map[string]any{"content": secret}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(controller.Events(run.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), secret) {
+		t.Fatalf("event stream leaked engine secret: %s", data)
+	}
+}
+
+func secretSlice(value string) []string { return []string{value} }
 
 func TestControllerWritesMinimalReportsWhenRunCompletes(t *testing.T) {
 	engine := &fakeEngine{start: &sliceStream{events: []runtime.Event{{Role: "assistant", Content: "observed"}}}}

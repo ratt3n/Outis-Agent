@@ -21,6 +21,12 @@ type Engine interface {
 	Resume(context.Context, domain.Run, string, string, any) (runtime.Stream, error)
 }
 
+// EventSecretSource exposes runtime secrets to the control plane solely for
+// redaction before events, errors, and reports become user-visible.
+type EventSecretSource interface {
+	EventSecrets() []string
+}
+
 type EngineFactory interface {
 	New(context.Context, domain.Run) (Engine, error)
 }
@@ -52,6 +58,7 @@ type Controller struct {
 type runState struct {
 	run         domain.Run
 	engine      Engine
+	secrets     []string
 	cancel      context.CancelFunc
 	interruptID string
 }
@@ -106,17 +113,21 @@ func (c *Controller) CreateRun(targetHost string, identity domain.Identity) (dom
 		}
 	}
 	var engine Engine
+	var secrets []string
 	if c.factory != nil {
 		engine, err = c.factory.New(context.Background(), run)
 		if err != nil {
 			return domain.Run{}, fmt.Errorf("create run engine: %w", err)
+		}
+		if source, ok := engine.(EventSecretSource); ok {
+			secrets = append([]string(nil), source.EventSecrets()...)
 		}
 	}
 	if err := run.Validate(); err != nil {
 		return domain.Run{}, err
 	}
 	c.mu.Lock()
-	c.runs[run.ID] = &runState{run: run, engine: engine}
+	c.runs[run.ID] = &runState{run: run, engine: engine, secrets: secrets}
 	c.mu.Unlock()
 	if err := c.record(domain.Event{
 		RunID:    run.ID,
@@ -257,6 +268,7 @@ func (c *Controller) Start(runID, input string) error {
 	}
 	stream, err := engine.Start(ctx, run, run.ID, input)
 	if err != nil {
+		err = c.redactError(runID, err)
 		c.fail(runID, err)
 		return err
 	}
@@ -370,6 +382,7 @@ func (c *Controller) SubmitAuth(runID string, input AuthInput) error {
 	stream, err := engine.Resume(ctx, run, run.ID, interruptID, data)
 	if err != nil {
 		cancel()
+		err = c.redactError(runID, err)
 		c.fail(runID, err)
 		return err
 	}
@@ -436,6 +449,7 @@ func (c *Controller) SubmitUserInput(runID, input string) error {
 	stream, err := engine.Resume(ctx, run, run.ID, interruptID, input)
 	if err != nil {
 		cancel()
+		err = c.redactError(runID, err)
 		c.fail(runID, err)
 		return err
 	}
@@ -717,62 +731,79 @@ func (c *Controller) recordEvent(event domain.Event) (domain.Event, error) {
 }
 
 func (c *Controller) redactEvent(event domain.Event) domain.Event {
-	if c == nil || c.credentials == nil || event.RunID == "" {
+	if c == nil || event.RunID == "" {
 		return event
 	}
 	c.mu.Lock()
 	state, ok := c.runs[event.RunID]
 	var identity domain.Identity
 	var ref credentials.CredentialRef
+	var secrets []string
 	if ok {
 		identity = state.run.Identity
 		ref = credentials.CredentialRef(state.run.CredentialRef)
+		secrets = append([]string(nil), state.secrets...)
 	}
 	c.mu.Unlock()
-	if !ok || ref == "" {
+	if !ok {
 		return event
 	}
-	credential, err := c.credentials.Resolve(identity, ref)
-	if err != nil {
-		return event
+	var credential credentials.Credential
+	if c.credentials != nil && ref != "" {
+		resolved, err := c.credentials.Resolve(identity, ref)
+		if err == nil {
+			credential = resolved
+		}
 	}
 	event.Message = credentials.RedactText(event.Message, credential)
-	event.Data = redactEventData(event.Data, credential)
+	event.Message = credentials.RedactSecrets(event.Message, secrets...)
+	event.Data = redactEventData(event.Data, credential, secrets...)
 	return event
 }
 
-func redactEventData(data map[string]any, credential credentials.Credential) map[string]any {
+func redactEventData(data map[string]any, credential credentials.Credential, secrets ...string) map[string]any {
 	if data == nil {
 		return nil
 	}
 	redacted := make(map[string]any, len(data))
 	for key, value := range data {
-		redacted[key] = redactEventValue(value, credential)
+		redacted[key] = redactEventValue(value, credential, secrets...)
 	}
 	return redacted
 }
 
-func redactEventValue(value any, credential credentials.Credential) any {
+func redactEventValue(value any, credential credentials.Credential, secrets ...string) any {
 	switch typed := value.(type) {
 	case string:
-		return credentials.RedactText(typed, credential)
+		return credentials.RedactSecrets(credentials.RedactText(typed, credential), secrets...)
 	case map[string]any:
-		return redactEventData(typed, credential)
+		return redactEventData(typed, credential, secrets...)
 	case []any:
 		copyValues := make([]any, len(typed))
 		for i, item := range typed {
-			copyValues[i] = redactEventValue(item, credential)
+			copyValues[i] = redactEventValue(item, credential, secrets...)
 		}
 		return copyValues
 	case []string:
 		copyValues := make([]string, len(typed))
 		for i, item := range typed {
-			copyValues[i] = credentials.RedactText(item, credential)
+			copyValues[i] = credentials.RedactSecrets(credentials.RedactText(item, credential), secrets...)
 		}
 		return copyValues
 	default:
 		return value
 	}
+}
+
+func (c *Controller) redactError(runID string, cause error) error {
+	if cause == nil {
+		return nil
+	}
+	message := c.redactEvent(domain.Event{RunID: runID, Message: cause.Error()}).Message
+	if message == cause.Error() {
+		return cause
+	}
+	return fmt.Errorf("%s", message)
 }
 
 func cloneRun(run domain.Run) domain.Run {

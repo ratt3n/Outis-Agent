@@ -115,6 +115,22 @@ func TestMCPProviderRejectsOutOfScopeURLArgumentsBeforeCall(t *testing.T) {
 	}
 }
 
+func TestMCPProviderRejectsMalformedArgumentsBeforeCall(t *testing.T) {
+	mcpClient := &fakeMCPClient{}
+	provider := NewMCPProvider(mcpClient, []string{"allowed_tool"})
+	got, err := provider.Tools(context.Background(), testRunContext(t))
+	if err != nil {
+		t.Fatalf("Tools: %v", err)
+	}
+	_, err = got[0].(tool.InvokableTool).InvokableRun(context.Background(), `{"url":`)
+	if err == nil {
+		t.Fatal("malformed MCP arguments unexpectedly succeeded")
+	}
+	if mcpClient.calls != 0 {
+		t.Fatalf("MCP calls = %d, want zero", mcpClient.calls)
+	}
+}
+
 func TestConfiguredMCPProviderAllocatesClientPerIdentity(t *testing.T) {
 	var created atomic.Int32
 	provider := &MCPProvider{
