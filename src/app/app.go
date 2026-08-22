@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,7 +29,6 @@ type ModelConfig struct {
 	BaseURL         string
 	ModelName       string
 	ReasoningEffort string
-	Temperature     string
 }
 
 type Config struct {
@@ -310,14 +308,6 @@ func NewChatModel(ctx context.Context, cfg ModelConfig) (model.ChatModel, error)
 	modelConfig := &einoopenai.ChatModelConfig{APIKey: apiKey, BaseURL: baseURL, Model: modelName}
 	if effort := strings.TrimSpace(cfg.ReasoningEffort); effort != "" {
 		modelConfig.ReasoningEffort = einoopenai.ReasoningEffortLevel(strings.ToLower(effort))
-	}
-	if rawTemperature := strings.TrimSpace(cfg.Temperature); rawTemperature != "" {
-		value, err := strconv.ParseFloat(rawTemperature, 32)
-		if err != nil || value < 0 || value > 2 {
-			return nil, fmt.Errorf("temperature must be between 0 and 2")
-		}
-		temperature := float32(value)
-		modelConfig.Temperature = &temperature
 	}
 	chatModel, err := einoopenai.NewChatModel(ctx, modelConfig)
 	if err != nil {

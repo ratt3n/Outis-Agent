@@ -18,6 +18,11 @@ go.work.sum
 # Local runtime data
 .authorized-src-agent/
 
+# Keep only the documentation index in version control. Design drafts and
+# implementation notes remain local review artifacts.
+/docs/*
+!/docs/README.md
+
 # IDE metadata
 .idea/
 .vscode/
