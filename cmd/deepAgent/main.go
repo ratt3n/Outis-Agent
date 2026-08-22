@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -55,7 +54,6 @@ type ModelConfig struct {
 	ModelName       string `yaml:"model_name"`
 	Provider        string `yaml:"provider"`
 	ReasoningEffort string `yaml:"reasoning_effort"`
-	Temperature     string `yaml:"temperature"`
 }
 
 type AgentConfig struct {
@@ -240,7 +238,6 @@ func loadConfig(configPath string) (*Config, string, error) {
 	cfg.Model.ModelName = strings.TrimSpace(cfg.Model.ModelName)
 	cfg.Model.Provider = strings.ToLower(strings.TrimSpace(cfg.Model.Provider))
 	cfg.Model.ReasoningEffort = strings.ToLower(strings.TrimSpace(cfg.Model.ReasoningEffort))
-	cfg.Model.Temperature = strings.TrimSpace(cfg.Model.Temperature)
 	cfg.Workspace = strings.TrimSpace(cfg.Workspace)
 
 	if cfg.Model.Provider == "" {
@@ -275,14 +272,6 @@ func newChatModel(ctx context.Context, cfg ModelConfig, apiKey string) (*einoope
 
 	if cfg.ReasoningEffort != "" {
 		modelConfig.ReasoningEffort = einoopenai.ReasoningEffortLevel(cfg.ReasoningEffort)
-	}
-	if cfg.Temperature != "" {
-		temperature, err := strconv.ParseFloat(cfg.Temperature, 32)
-		if err != nil || temperature < 0 || temperature > 2 {
-			return nil, fmt.Errorf("model.temperature must be a number from 0 to 2")
-		}
-		value := float32(temperature)
-		modelConfig.Temperature = &value
 	}
 
 	chatModel, err := einoopenai.NewChatModel(ctx, modelConfig)

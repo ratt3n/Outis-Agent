@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -80,6 +82,25 @@ func TestLoadConfigUsesEmbeddedDefaults(t *testing.T) {
 	}
 	if cfg.Model.APIKeyEnv == "" || cfg.Model.ModelName == "" {
 		t.Fatalf("embedded model configuration is incomplete: %#v", cfg.Model)
+	}
+}
+
+func TestLoadConfigRejectsTemperature(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	contents := `model:
+  api_key_name: TEST_API_KEY
+  base_url: https://api.example/v1
+  model_name: test-model
+  temperature: 0.7
+agent:
+  max_iterations: 1
+workspace: .
+`
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := loadConfig(path); err == nil {
+		t.Fatal("loadConfig accepted removed model.temperature setting")
 	}
 }
 
