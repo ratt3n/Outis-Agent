@@ -74,14 +74,17 @@ type eventEmitter struct {
 	encoder *json.Encoder
 }
 
+// newEventEmitter 创建 JSON Lines 事件输出器，供命令行演示稳定消费 Agent 流。
 func newEventEmitter(writer io.Writer) *eventEmitter {
 	return &eventEmitter{encoder: json.NewEncoder(writer)}
 }
 
+// emit 写出一条完整事件；编码错误直接返回，避免演示输出与实际运行状态脱节。
 func (emitter *eventEmitter) emit(record outputRecord) error {
 	return emitter.encoder.Encode(record)
 }
 
+// main 解析兼容命令参数，选择单次任务或交互模式并以非零状态报告失败。
 func main() {
 	kingpin.Parse()
 
@@ -100,6 +103,7 @@ func main() {
 	}
 }
 
+// run 初始化演示运行时并在超时边界内输出完整的 DeepAgent 事件流。
 func run(ctx context.Context, configPath, task string, emitter *eventEmitter) error {
 	runtime, err := newAgentRuntime(ctx, configPath)
 	if err != nil {
@@ -127,6 +131,7 @@ type agentRuntime struct {
 	workspace    string
 }
 
+// newAgentRuntime 读取 YAML、解析工作目录并连接 OpenAI-compatible 模型，返回可复用 Runner。
 func newAgentRuntime(ctx context.Context, configPath string) (*agentRuntime, error) {
 	cfg, configSource, err := loadConfig(configPath)
 	if err != nil {
@@ -182,6 +187,7 @@ func newAgentRuntime(ctx context.Context, configPath string) (*agentRuntime, err
 	}, nil
 }
 
+// runInteractive 维护命令行消息历史，在每次输入后流式渲染 DeepAgent 输出。
 func runInteractive(ctx context.Context, configPath string, input io.Reader, output io.Writer) error {
 	renderer := newInteractiveRenderer(output)
 	if _, err := io.WriteString(output, "Interactive mode. Type /exit or /quit to exit.\n> "); err != nil {
@@ -214,6 +220,7 @@ func runInteractive(ctx context.Context, configPath string, input io.Reader, out
 	})
 }
 
+// loadConfig 加载嵌入或外部 YAML，并校验模型、迭代次数和工作区等启动约束。
 func loadConfig(configPath string) (*Config, string, error) {
 	data := embeddedConfig
 	source := "embedded config"
@@ -262,6 +269,7 @@ func loadConfig(configPath string) (*Config, string, error) {
 	return cfg, source, nil
 }
 
+// newChatModel 使用已解析的 API key 创建聊天模型；密钥只停留在模型客户端配置中。
 func newChatModel(ctx context.Context, cfg ModelConfig, apiKey string) (*einoopenai.ChatModel, error) {
 
 	modelConfig := &einoopenai.ChatModelConfig{
@@ -281,6 +289,7 @@ func newChatModel(ctx context.Context, cfg ModelConfig, apiKey string) (*einoope
 	return chatModel, nil
 }
 
+// dumpEvents 将原生 AgentEvent 转成 JSON Lines，保留动作、消息和错误的顺序。
 func dumpEvents(iter *adk.AsyncIterator[*adk.AgentEvent], emitter *eventEmitter) error {
 	for {
 		event, ok := iter.Next()
@@ -341,6 +350,7 @@ func dumpEvents(iter *adk.AsyncIterator[*adk.AgentEvent], emitter *eventEmitter)
 	}
 }
 
+// renderInteractiveEvents 消费交互 Runner 的事件并把完整消息追加到下一轮历史。
 func renderInteractiveEvents(iter *adk.AsyncIterator[*adk.AgentEvent], renderer *interactiveRenderer, history *messageHistory) error {
 	for {
 		event, ok := iter.Next()
@@ -376,6 +386,7 @@ func renderInteractiveEvents(iter *adk.AsyncIterator[*adk.AgentEvent], renderer 
 	}
 }
 
+// renderInteractiveMessageStream 输出流式消息并拼接完整消息，保证历史只保存一次完整结果。
 func renderInteractiveMessageStream(
 	stream *schema.StreamReader[*schema.Message],
 	role schema.RoleType,
@@ -438,6 +449,7 @@ func renderInteractiveMessageStream(
 	return complete, nil
 }
 
+// dumpMessageStream 消费并合并消息流，避免逐块输出造成 JSON Lines 消费者重复拼接。
 func dumpMessageStream(stream *schema.StreamReader[*schema.Message], emitter *eventEmitter, base outputRecord) error {
 	if stream == nil {
 		return errors.New("streaming message has a nil MessageStream")
@@ -472,6 +484,7 @@ func dumpMessageStream(stream *schema.StreamReader[*schema.Message], emitter *ev
 	return emitter.emit(withType(base, "message_complete", complete))
 }
 
+// formatRunPath 将 Eino 运行步骤转换成可序列化的字符串路径，便于事件定位。
 func formatRunPath(path []adk.RunStep) []string {
 	parts := make([]string, 0, len(path))
 	for i := range path {
@@ -480,18 +493,21 @@ func formatRunPath(path []adk.RunStep) []string {
 	return parts
 }
 
+// withType 复制基础事件并设置记录类型和载荷，保持调用方的基础字段不变。
 func withType(base outputRecord, recordType string, data any) outputRecord {
 	base.Type = recordType
 	base.Data = data
 	return base
 }
 
+// withError 将错误文本写入事件副本；调用方应保证 err 非 nil。
 func withError(base outputRecord, recordType string, err error) outputRecord {
 	base.Type = recordType
 	base.Error = err.Error()
 	return base
 }
 
+// isExitCommand 判断交互输入是否为受支持的退出命令。
 func isExitCommand(input string) bool {
 	switch strings.TrimSpace(input) {
 	case "/exit", "/quit":
@@ -501,6 +517,7 @@ func isExitCommand(input string) bool {
 	}
 }
 
+// readInteractiveInput 逐行读取交互输入，跳过空行并在退出命令或回调失败时停止。
 func readInteractiveInput(reader io.Reader, handle func(string) error) error {
 	scanner := bufio.NewScanner(reader)
 	for scanner.Scan() {
@@ -522,10 +539,12 @@ type interactiveRenderer struct {
 	writer io.Writer
 }
 
+// newInteractiveRenderer 创建终端渲染器，输出目标由调用方注入以便测试。
 func newInteractiveRenderer(writer io.Writer) *interactiveRenderer {
 	return &interactiveRenderer{writer: writer}
 }
 
+// renderComplete 渲染完整消息并单独标注工具输出，保持交互终端可读。
 func (renderer *interactiveRenderer) renderComplete(message *schema.Message) error {
 	if message == nil {
 		return errors.New("cannot render a nil message")
@@ -552,6 +571,7 @@ func (renderer *interactiveRenderer) renderComplete(message *schema.Message) err
 	}
 }
 
+// renderToolCalls 输出消息中的工具调用名称和参数，便于人工观察 Agent 控制流。
 func (renderer *interactiveRenderer) renderToolCalls(message *schema.Message) error {
 	for _, call := range message.ToolCalls {
 		name := call.Function.Name
@@ -565,6 +585,7 @@ func (renderer *interactiveRenderer) renderToolCalls(message *schema.Message) er
 	return nil
 }
 
+// writeLine 写入一行并补齐换行符；已有换行的内容不会重复追加。
 func (renderer *interactiveRenderer) writeLine(content string) error {
 	if _, err := io.WriteString(renderer.writer, content); err != nil {
 		return err
@@ -580,6 +601,7 @@ type messageHistory struct {
 	messagesValue []*schema.Message
 }
 
+// newMessageHistory 创建交互历史容器；历史仅保存完整消息而非流式分块。
 func newMessageHistory() *messageHistory {
 	return &messageHistory{}
 }
@@ -591,6 +613,7 @@ func (history *messageHistory) add(message *schema.Message) {
 	}
 }
 
+// messages 返回历史切片副本，避免 Runner 或测试调用方修改内部顺序。
 func (history *messageHistory) messages() []*schema.Message {
 	return append([]*schema.Message(nil), history.messagesValue...)
 }

@@ -53,6 +53,7 @@ type App struct {
 	EventStore *domain.MemoryEventStore
 }
 
+// New 组装凭据、事件、模型、工具和 Web 控制面；外部依赖在这里注入以便测试和替换实现。
 func New(ctx context.Context, cfg Config) (*App, error) {
 	if cfg.Credentials == nil {
 		return nil, fmt.Errorf("credential store is required")
@@ -122,10 +123,12 @@ type runtimeBuilder struct {
 	controller *control.Controller
 }
 
+// build 为 Run 构造一次 DeepAgent 运行时，并使用静态凭据引用来源。
 func (b *runtimeBuilder) build(ctx context.Context, run domain.Run) (*runtime.Runtime, error) {
 	return b.buildWithCredentialSource(ctx, run, nil)
 }
 
+// buildWithCredentialSource 在认证恢复场景传入动态凭据引用，避免重建工具时复制秘密。
 func (b *runtimeBuilder) buildWithCredentialSource(ctx context.Context, run domain.Run, source func() credentials.CredentialRef) (*runtime.Runtime, error) {
 	modelConfig, err := b.modelConfig()
 	if err != nil {
@@ -134,6 +137,7 @@ func (b *runtimeBuilder) buildWithCredentialSource(ctx context.Context, run doma
 	return b.buildWithModelConfig(ctx, run, source, modelConfig)
 }
 
+// buildWithModelConfig 使用已冻结的模型设置和当前 Run 工具构造运行时，保证一轮执行配置一致。
 func (b *runtimeBuilder) buildWithModelConfig(ctx context.Context, run domain.Run, source func() credentials.CredentialRef, modelConfig ModelConfig) (*runtime.Runtime, error) {
 	chatModel := b.cfg.ChatModel
 	if chatModel == nil {
@@ -157,6 +161,7 @@ func (b *runtimeBuilder) buildWithModelConfig(ctx context.Context, run domain.Ru
 	})
 }
 
+// modelConfig 读取 Web 设置快照并覆盖启动默认值；每次建引擎时只读取一次。
 func (b *runtimeBuilder) modelConfig() (ModelConfig, error) {
 	if b == nil {
 		return ModelConfig{}, fmt.Errorf("runtime builder is nil")
@@ -181,6 +186,7 @@ func (b *runtimeBuilder) modelConfig() (ModelConfig, error) {
 	return config, nil
 }
 
+// newLazyEngine 创建延迟初始化的引擎，使创建 Run 时不必立即连接模型或外部 MCP。
 func (b *runtimeBuilder) newLazyEngine() (*lazyEngine, error) {
 	modelConfig, err := b.modelConfig()
 	if err != nil {
@@ -189,10 +195,12 @@ func (b *runtimeBuilder) newLazyEngine() (*lazyEngine, error) {
 	return &lazyEngine{builder: b, modelConfig: modelConfig, modelConfigReady: true}, nil
 }
 
+// tools 加载当前 Run 的工具集合，供兼容调用方使用固定凭据引用。
 func (b *runtimeBuilder) tools(ctx context.Context, run domain.Run) ([]tool.BaseTool, error) {
 	return b.toolsWithCredentialSource(ctx, run, nil)
 }
 
+// toolsWithCredentialSource 汇总工具 provider，并把 Run 的精确范围、身份和事件出口传入各工具。
 func (b *runtimeBuilder) toolsWithCredentialSource(ctx context.Context, run domain.Run, source func() credentials.CredentialRef) ([]tool.BaseTool, error) {
 	if b == nil || b.registry == nil {
 		return nil, fmt.Errorf("tool registry is not configured")
@@ -226,18 +234,21 @@ type lazyEngine struct {
 	runtime          *runtime.Runtime
 }
 
+// updateCredentialRef 仅更新不透明凭据引用，供暂停恢复后的工具读取最新凭据。
 func (e *lazyEngine) updateCredentialRef(run domain.Run) {
 	e.credentialMu.Lock()
 	e.credentialRef = credentials.CredentialRef(run.CredentialRef)
 	e.credentialMu.Unlock()
 }
 
+// currentCredentialRef 返回当前引用快照，不暴露凭据内容并避免长时间持有读锁。
 func (e *lazyEngine) currentCredentialRef() credentials.CredentialRef {
 	e.credentialMu.RLock()
 	defer e.credentialMu.RUnlock()
 	return e.credentialRef
 }
 
+// EventSecrets 返回需要从事件和错误中脱敏的模型 API key；从不返回用户认证秘密。
 func (e *lazyEngine) EventSecrets() []string {
 	if e == nil || strings.TrimSpace(e.modelConfig.APIKey) == "" {
 		return nil
@@ -245,6 +256,7 @@ func (e *lazyEngine) EventSecrets() []string {
 	return []string{e.modelConfig.APIKey}
 }
 
+// ensure 惰性构造并缓存 Run 引擎；互斥锁保证并发 Start/Resume 不会重复连接工具。
 func (e *lazyEngine) ensure(ctx context.Context, run domain.Run) (*runtime.Runtime, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -267,6 +279,7 @@ func (e *lazyEngine) ensure(ctx context.Context, run domain.Run) (*runtime.Runti
 	return built, nil
 }
 
+// Start 更新凭据引用后启动新 Turn，底层运行时按 checkpointID 产生可流式事件。
 func (e *lazyEngine) Start(ctx context.Context, run domain.Run, checkpointID, input string) (runtime.Stream, error) {
 	e.updateCredentialRef(run)
 	engine, err := e.ensure(ctx, run)
@@ -276,6 +289,7 @@ func (e *lazyEngine) Start(ctx context.Context, run domain.Run, checkpointID, in
 	return engine.Start(ctx, checkpointID, input)
 }
 
+// Resume 在同一引擎和 checkpoint 上恢复中断；data 只能是控制面结构化响应或不透明引用。
 func (e *lazyEngine) Resume(ctx context.Context, run domain.Run, checkpointID, interruptID string, data any) (runtime.Stream, error) {
 	e.updateCredentialRef(run)
 	engine, err := e.ensure(ctx, run)
@@ -285,6 +299,7 @@ func (e *lazyEngine) Resume(ctx context.Context, run domain.Run, checkpointID, i
 	return engine.Resume(ctx, checkpointID, interruptID, data)
 }
 
+// NewChatModel 根据配置创建 OpenAI-compatible 模型客户端，并在缺省时从环境变量读取 API key。
 func NewChatModel(ctx context.Context, cfg ModelConfig) (model.ChatModel, error) {
 	apiKey := strings.TrimSpace(cfg.APIKey)
 	if apiKey == "" {

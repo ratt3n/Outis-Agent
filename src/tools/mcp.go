@@ -18,9 +18,7 @@ import (
 	"github.com/ratt3n/Outis-Agent/src/domain"
 )
 
-// MCPProvider exposes an already-started MCP client through Eino's tool
-// interface. Starting and initializing a client belongs to the application
-// wiring layer; the agent only receives the selected tools.
+// MCPProvider 将已启动或按身份懒加载的 MCP 客户端映射为 Eino 工具；Agent 只接收 allowlist 中的工具。
 type MCPProvider struct {
 	mu             sync.Mutex
 	client         client.MCPClient
@@ -30,6 +28,7 @@ type MCPProvider struct {
 	allowlist      []string
 }
 
+// NewMCPProvider 创建使用调用方注入 MCP 客户端的 provider；跨身份复用会被拒绝。
 func NewMCPProvider(mcpClient client.MCPClient, allowlist []string) *MCPProvider {
 	return &MCPProvider{
 		client:    mcpClient,
@@ -50,9 +49,7 @@ type MCPConfig struct {
 	ClientVersion string
 }
 
-// NewConfiguredMCPProvider creates a lazy SSE, streamable HTTP, or stdio MCP connection. The
-// server is started only when a Run first builds its tools, so the local UI can
-// start even while an optional external service is offline.
+// NewConfiguredMCPProvider 创建 SSE、Streamable HTTP 或 stdio 的懒加载 MCP 连接；UI 启动不依赖外部服务在线。
 func NewConfiguredMCPProvider(config MCPConfig) (*MCPProvider, error) {
 	config.SSEURL = strings.TrimSpace(config.SSEURL)
 	config.HTTPURL = strings.TrimSpace(config.HTTPURL)
@@ -115,6 +112,7 @@ func NewConfiguredMCPProvider(config MCPConfig) (*MCPProvider, error) {
 	}, nil
 }
 
+// Tools 在 allowlist 范围内加载 MCP 工具，并为每次调用递归检查 URL 是否仍属于精确目标主机。
 func (p *MCPProvider) Tools(ctx context.Context, run RunContext) ([]tool.BaseTool, error) {
 	if p == nil {
 		return nil, fmt.Errorf("MCP provider is not configured")
@@ -172,10 +170,12 @@ type scopedInvokableTool struct {
 	scope domain.Scope
 }
 
+// Info 转发底层 MCP 工具描述，不改变其名称和参数 schema。
 func (t *scopedInvokableTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
 	return t.inner.Info(ctx)
 }
 
+// InvokableRun 在调用底层 MCP 工具前校验所有嵌套 URL，阻止工具参数绕过目标范围。
 func (t *scopedInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
 	if err := validateMCPArguments(t.scope, argumentsInJSON); err != nil {
 		return "", err
@@ -183,6 +183,7 @@ func (t *scopedInvokableTool) InvokableRun(ctx context.Context, argumentsInJSON 
 	return t.inner.InvokableRun(ctx, argumentsInJSON, opts...)
 }
 
+// validateMCPArguments 解析 MCP JSON 参数并递归检查其中可能出现的 URL 字符串。
 func validateMCPArguments(scope domain.Scope, raw string) error {
 	var value any
 	if err := json.Unmarshal([]byte(raw), &value); err != nil {
@@ -194,6 +195,7 @@ func validateMCPArguments(scope domain.Scope, raw string) error {
 	return nil
 }
 
+// validateMCPArgumentValue 遍历对象和数组，只对形如 HTTP(S) URL 的字符串执行精确主机校验。
 func validateMCPArgumentValue(scope domain.Scope, value any) error {
 	switch typed := value.(type) {
 	case map[string]any:
@@ -218,6 +220,7 @@ func validateMCPArgumentValue(scope domain.Scope, value any) error {
 	return nil
 }
 
+// toolName 尽力读取工具名称，用于错误消息；工具描述异常时返回稳定占位符。
 func toolName(candidate tool.BaseTool) string {
 	if candidate == nil {
 		return "<nil>"
@@ -229,6 +232,7 @@ func toolName(candidate tool.BaseTool) string {
 	return info.Name
 }
 
+// contentCount 返回 MCP 结果内容项数量，供不含响应正文的事件摘要使用。
 func contentCount(result *mcp.CallToolResult) int {
 	if result == nil {
 		return 0
@@ -236,6 +240,7 @@ func contentCount(result *mcp.CallToolResult) int {
 	return len(result.Content)
 }
 
+// ensureClient 获取指定身份的 MCP 客户端；工厂模式为不同 profile 建立独立连接。
 func (p *MCPProvider) ensureClient(ctx context.Context, identity domain.Identity) (client.MCPClient, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -263,6 +268,7 @@ func (p *MCPProvider) ensureClient(ctx context.Context, identity domain.Identity
 	return mcpClient, nil
 }
 
+// Close 关闭注入或按身份创建的 MCP 客户端，供应用和 Run 终态释放外部进程与连接。
 func (p *MCPProvider) Close() error {
 	if p == nil {
 		return nil

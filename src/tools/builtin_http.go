@@ -21,6 +21,7 @@ type HTTPProvider struct {
 	bodyLimit int
 }
 
+// NewHTTPProvider 创建 HTTP 发包 provider；未注入客户端时使用带超时的默认客户端。
 func NewHTTPProvider(client *http.Client) *HTTPProvider {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
@@ -28,6 +29,7 @@ func NewHTTPProvider(client *http.Client) *HTTPProvider {
 	return &HTTPProvider{client: client, bodyLimit: defaultHTTPBodyLimit}
 }
 
+// Tools 为当前 Run 暴露单个有界 http_request 工具，并把请求交给精确范围和凭据校验。
 func (p *HTTPProvider) Tools(ctx context.Context, run RunContext) ([]tool.BaseTool, error) {
 	if p == nil || p.client == nil {
 		return nil, fmt.Errorf("HTTP provider is not configured")
@@ -67,6 +69,7 @@ type httpInterruptState struct {
 	Args httpRequestArgs
 }
 
+// execute 执行目标主机内的 HTTP 请求；认证失败通过可恢复中断交给用户，不把秘密放进工具参数或事件。
 func (p *HTTPProvider) execute(ctx context.Context, run RunContext, args httpRequestArgs) (httpRequestResult, error) {
 	wasInterrupted, hasState, state := tool.GetInterruptState[httpInterruptState](ctx)
 	credentialRef := run.credentialReference()

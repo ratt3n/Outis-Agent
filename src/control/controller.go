@@ -21,8 +21,7 @@ type Engine interface {
 	Resume(context.Context, domain.Run, string, string, any) (runtime.Stream, error)
 }
 
-// EventSecretSource exposes runtime secrets to the control plane solely for
-// redaction before events, errors, and reports become user-visible.
+// EventSecretSource 仅向控制面提供运行时秘密以便在事件、错误和报告对用户可见前完成脱敏。
 type EventSecretSource interface {
 	EventSecrets() []string
 }
@@ -33,6 +32,7 @@ type EngineFactory interface {
 
 type EngineFactoryFunc func(context.Context, domain.Run) (Engine, error)
 
+// New 调用函数形式的引擎工厂，便于在控制面测试中注入可控实现。
 func (f EngineFactoryFunc) New(ctx context.Context, run domain.Run) (Engine, error) {
 	return f(ctx, run)
 }
@@ -63,6 +63,7 @@ type runState struct {
 	interruptID string
 }
 
+// New 创建 Run 控制面并初始化事件订阅和凭据边界；实际引擎按 Run 延迟创建。
 func New(cfg Config) (*Controller, error) {
 	events := cfg.EventStore
 	if events == nil {
@@ -78,6 +79,7 @@ func New(cfg Config) (*Controller, error) {
 	}, nil
 }
 
+// CreateRun 校验精确目标和身份，预加载最近凭据引用并记录 Run 创建事件。
 func (c *Controller) CreateRun(targetHost string, identity domain.Identity) (domain.Run, error) {
 	if c == nil {
 		return domain.Run{}, fmt.Errorf("controller is nil")
@@ -145,6 +147,7 @@ func (c *Controller) CreateRun(targetHost string, identity domain.Identity) (dom
 	return cloneRun(run), nil
 }
 
+// GetRun 返回指定 Run 的副本，避免调用方在控制面锁外修改生命周期状态。
 func (c *Controller) GetRun(runID string) (domain.Run, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -155,6 +158,7 @@ func (c *Controller) GetRun(runID string) (domain.Run, error) {
 	return cloneRun(state.run), nil
 }
 
+// Events 返回指定 Run 的事件快照，用于报告生成和 SSE 初始重放。
 func (c *Controller) Events(runID string) []domain.Event {
 	if c == nil || c.events == nil {
 		return nil
@@ -162,9 +166,7 @@ func (c *Controller) Events(runID string) []domain.Event {
 	return c.events.EventsForRun(runID)
 }
 
-// EventSink returns the controller-owned event boundary used by tools. Tool
-// events pass through the same redaction and SSE broadcast path as lifecycle
-// events, so a connected UI sees them without waiting for a replay.
+// EventSink 返回工具共用的控制面事件出口，使工具事件经过同一脱敏和 SSE 广播路径。
 func (c *Controller) EventSink() domain.EventSink {
 	if c == nil {
 		return nil
@@ -176,6 +178,7 @@ type controllerEventSink struct {
 	controller *Controller
 }
 
+// Append 将工具事件交给控制器统一脱敏、存储并广播给订阅者。
 func (s controllerEventSink) Append(event domain.Event) (domain.Event, error) {
 	if s.controller == nil {
 		return domain.Event{}, fmt.Errorf("controller event sink is not configured")
@@ -183,6 +186,7 @@ func (s controllerEventSink) Append(event domain.Event) (domain.Event, error) {
 	return s.controller.recordEvent(event)
 }
 
+// Subscribe 注册有界事件通道并返回取消函数；取消函数可重复调用且负责关闭通道。
 func (c *Controller) Subscribe(runID string) (<-chan domain.Event, func(), error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -209,6 +213,7 @@ func (c *Controller) Subscribe(runID string) (<-chan domain.Event, func(), error
 	return channel, cancel, nil
 }
 
+// Start 将新建 Run 切到 active/running，并在后台消费 Agent 流直至完成或中断。
 func (c *Controller) Start(runID, input string) error {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -283,6 +288,7 @@ type AuthInput struct {
 	ManualLogin  bool   `json:"manual_login"`
 }
 
+// SubmitAuth 接收用户选择的密码、原始 Cookie 或手动登录结果，按需持久化秘密后恢复认证中断。
 func (c *Controller) SubmitAuth(runID string, input AuthInput) error {
 	if strings.TrimSpace(input.Username) == "" && strings.TrimSpace(input.Password) == "" && strings.TrimSpace(input.CookieHeader) == "" && !input.ManualLogin {
 		return fmt.Errorf("provide username/password, cookie_header, or manual_login")
@@ -390,8 +396,7 @@ func (c *Controller) SubmitAuth(runID string, input AuthInput) error {
 	return nil
 }
 
-// SubmitUserInput resumes a non-authentication StatefulInterrupt with a
-// bounded, structured text response from the local UI.
+// SubmitUserInput 恢复非认证 StatefulInterrupt，并限制写入事件和 Agent 的文本长度。
 func (c *Controller) SubmitUserInput(runID, input string) error {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -457,6 +462,7 @@ func (c *Controller) SubmitUserInput(runID, input string) error {
 	return nil
 }
 
+// Stop 取消尚未终止的 Run 并记录 canceled 状态；已终止 Run 可安全重复停止。
 func (c *Controller) Stop(runID string) error {
 	c.mu.Lock()
 	state, ok := c.runs[runID]
@@ -488,6 +494,7 @@ func (c *Controller) Stop(runID string) error {
 	return c.recordState(run)
 }
 
+// RecordCandidate 保存候选结果并发出事件；状态必须属于最简候选契约。
 func (c *Controller) RecordCandidate(runID string, candidate domain.CandidateResult) error {
 	if !candidate.Status.Valid() {
 		return fmt.Errorf("invalid candidate status %q", candidate.Status)
@@ -513,6 +520,7 @@ func (c *Controller) RecordCandidate(runID string, candidate domain.CandidateRes
 	})
 }
 
+// drain 消费一个 Agent 流，把消息和中断转换为控制面状态；流结束即生成候选和报告。
 func (c *Controller) drain(runID string, stream runtime.Stream, cancel context.CancelFunc) {
 	if cancel != nil {
 		defer cancel()
@@ -541,6 +549,7 @@ func (c *Controller) drain(runID string, stream runtime.Stream, cancel context.C
 	}
 }
 
+// recordAgentMessage 截断并记录 Agent 输出，工具名保留用于实时日志而不写入秘密。
 func (c *Controller) recordAgentMessage(runID string, event runtime.Event) {
 	run, err := c.GetRun(runID)
 	if err != nil {
@@ -564,6 +573,7 @@ func (c *Controller) recordAgentMessage(runID string, event runtime.Event) {
 	})
 }
 
+// waitForInput 将 Agent 中断映射为 waiting_auth 或 waiting_user，并保存恢复所需中断 ID。
 func (c *Controller) waitForInput(runID string, event runtime.Event) {
 	c.mu.Lock()
 	state, ok := c.runs[runID]
@@ -596,6 +606,7 @@ func (c *Controller) waitForInput(runID string, event runtime.Event) {
 	}
 }
 
+// complete 将活动 Run 标记为完成，补齐最小观察结果并写出 JSON/Markdown 报告。
 func (c *Controller) complete(runID string) {
 	c.mu.Lock()
 	state, ok := c.runs[runID]
@@ -640,6 +651,7 @@ func (c *Controller) complete(runID string) {
 	}
 }
 
+// writeReports 按 Run ID 写出两种最简报告，并发布报告路径事件供 UI 展示。
 func (c *Controller) writeReports(run domain.Run) error {
 	if c.reportDir == "" {
 		return nil
@@ -666,6 +678,7 @@ func (c *Controller) writeReports(run domain.Run) error {
 	})
 }
 
+// fail 将非终态 Run 标记为失败并记录脱敏后的错误；已取消或完成的 Run 不会被覆盖。
 func (c *Controller) fail(runID string, cause error) {
 	c.mu.Lock()
 	state, ok := c.runs[runID]
@@ -687,6 +700,7 @@ func (c *Controller) fail(runID string, cause error) {
 	_ = c.record(domain.Event{RunID: run.ID, TurnID: run.Turn.ID, Identity: run.Identity, Kind: domain.EventError, Message: cause.Error()})
 }
 
+// recordState 连续记录 Run 和 Turn 状态，保持 UI 能按事件顺序重建生命周期。
 func (c *Controller) recordState(run domain.Run) error {
 	if err := c.record(domain.Event{
 		RunID:    run.ID,
@@ -708,11 +722,13 @@ func (c *Controller) recordState(run domain.Run) error {
 	})
 }
 
+// record 记录一个事件并忽略调用方对存储返回副本的需求。
 func (c *Controller) record(event domain.Event) error {
 	_, err := c.recordEvent(event)
 	return err
 }
 
+// recordEvent 在存储前执行秘密脱敏，再把事件广播给当前 Run 的订阅者。
 func (c *Controller) recordEvent(event domain.Event) (domain.Event, error) {
 	event = c.redactEvent(event)
 	stored, err := c.events.Append(event)
@@ -730,6 +746,7 @@ func (c *Controller) recordEvent(event domain.Event) (domain.Event, error) {
 	return stored, nil
 }
 
+// redactEvent 根据 Run 身份解析凭据并脱敏消息、数据及运行时登记的秘密。
 func (c *Controller) redactEvent(event domain.Event) domain.Event {
 	if c == nil || event.RunID == "" {
 		return event
@@ -761,6 +778,7 @@ func (c *Controller) redactEvent(event domain.Event) domain.Event {
 	return event
 }
 
+// redactEventData 递归复制并脱敏事件数据映射，不修改工具持有的原始对象。
 func redactEventData(data map[string]any, credential credentials.Credential, secrets ...string) map[string]any {
 	if data == nil {
 		return nil
@@ -772,6 +790,7 @@ func redactEventData(data map[string]any, credential credentials.Credential, sec
 	return redacted
 }
 
+// redactEventValue 处理字符串、对象和数组等常见事件值，其他类型保持原样。
 func redactEventValue(value any, credential credentials.Credential, secrets ...string) any {
 	switch typed := value.(type) {
 	case string:
@@ -795,6 +814,7 @@ func redactEventValue(value any, credential credentials.Credential, secrets ...s
 	}
 }
 
+// redactError 将引擎错误经过同一事件脱敏逻辑，防止密码或 API key 出现在 HTTP 错误中。
 func (c *Controller) redactError(runID string, cause error) error {
 	if cause == nil {
 		return nil
@@ -806,12 +826,14 @@ func (c *Controller) redactError(runID string, cause error) error {
 	return fmt.Errorf("%s", message)
 }
 
+// cloneRun 复制候选结果切片，供锁外读取和事件写入而不共享可变数组。
 func cloneRun(run domain.Run) domain.Run {
 	run.Candidate.EvidenceIDs = append([]string(nil), run.Candidate.EvidenceIDs...)
 	run.Candidate.Observation = append([]string(nil), run.Candidate.Observation...)
 	return run
 }
 
+// newRunID 生成随机 Run ID；系统随机源失败时退化为纳秒时间戳以保持可运行性。
 func newRunID() string {
 	var bytes [10]byte
 	if _, err := rand.Read(bytes[:]); err != nil {
@@ -820,6 +842,7 @@ func newRunID() string {
 	return "run-" + hex.EncodeToString(bytes[:])
 }
 
+// newTurnID 生成随机 Turn ID；仅作为控制面关联键，不承载凭据或目标信息。
 func newTurnID() string {
 	var bytes [8]byte
 	if _, err := rand.Read(bytes[:]); err != nil {

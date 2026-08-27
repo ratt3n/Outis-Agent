@@ -5,9 +5,7 @@ import (
 	"github.com/ratt3n/Outis-Agent/src/domain"
 )
 
-// Stateful tool interrupts are stored behind interface fields in Eino's
-// checkpoint. Register every concrete value that this package places there so
-// a 401/403 can pause and resume instead of failing during Gob encoding.
+// init 注册本包写入 Eino checkpoint 的具体中断类型，确保 401/403 可以暂停恢复而不会在 Gob 编码时失败。
 func init() {
 	schema.Register[httpInterruptState]()
 	schema.Register[browserLoginState]()

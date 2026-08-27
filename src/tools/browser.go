@@ -20,9 +20,7 @@ type BrowserSnapshot struct {
 
 const maxBrowserText = 64 * 1024
 
-// BrowserSession is the seam for a Playwright, browser MCP, or other browser
-// implementation. A session is selected by identity, so profiles remain
-// isolated without coupling the Agent to a browser vendor.
+// BrowserSession 是 Playwright、Browser MCP 或其他浏览器实现的最小适配接口；会话按身份选择以保持 profile 隔离。
 type BrowserSession interface {
 	Navigate(context.Context, string) (BrowserSnapshot, error)
 	Snapshot(context.Context) (BrowserSnapshot, error)
@@ -37,6 +35,7 @@ type BrowserProvider struct {
 	sessions map[domain.Identity]BrowserSession
 }
 
+// NewBrowserProvider 创建按身份注入会话的浏览器 provider；注入会话的生命周期由调用方负责。
 func NewBrowserProvider(sessions map[domain.Identity]BrowserSession) *BrowserProvider {
 	copySessions := make(map[domain.Identity]BrowserSession, len(sessions))
 	for identity, session := range sessions {
@@ -45,6 +44,8 @@ func NewBrowserProvider(sessions map[domain.Identity]BrowserSession) *BrowserPro
 	return &BrowserProvider{sessions: copySessions}
 }
 
+// Tools 为当前 Run 暴露导航、快照、点击、普通填写、等待、截图和受控登录工具。
+// 普通填写拒绝疑似秘密选择器，所有页面结果都先经过精确 host 校验和文本截断。
 func (p *BrowserProvider) Tools(ctx context.Context, run RunContext) ([]tool.BaseTool, error) {
 	if p == nil {
 		return nil, fmt.Errorf("browser provider is not configured")
@@ -207,6 +208,7 @@ func (p *BrowserProvider) Tools(ctx context.Context, run RunContext) ([]tool.Bas
 	return []tool.BaseTool{navigate, snapshot, click, fill, wait, screenshot, login}, nil
 }
 
+// inferBrowserTool 将带类型参数的处理函数转换成 Eino 工具并自动生成参数 schema。
 func inferBrowserTool[I any, O any](name, description string, fn func(context.Context, I) (O, error)) (tool.BaseTool, error) {
 	return utils.InferTool[I, O](name, description, fn)
 }
@@ -230,6 +232,7 @@ type browserWaitArgs struct {
 
 type browserLoginState struct{}
 
+// browserAuthRequest 构造不携带秘密的认证中断请求，明确密码、原始 Cookie 和手动登录三种方式。
 func browserAuthRequest(identity domain.Identity) domain.AuthRequest {
 	return domain.AuthRequest{
 		Kind:     "browser_authentication",
@@ -239,6 +242,7 @@ func browserAuthRequest(identity domain.Identity) domain.AuthRequest {
 	}
 }
 
+// looksSecretSelector 判断选择器是否可能指向密码、令牌或 Cookie 字段，命中时强制走 browser_login。
 func looksSecretSelector(selector string) bool {
 	value := strings.ToLower(selector)
 	for _, word := range []string{"password", "passwd", "secret", "token", "cookie"} {
@@ -249,6 +253,7 @@ func looksSecretSelector(selector string) bool {
 	return false
 }
 
+// validateBrowserSnapshot 校验页面 URL 仍在精确目标内，并截断进入 Agent 上下文的页面文本。
 func validateBrowserSnapshot(scope domain.Scope, snapshot BrowserSnapshot, err error) (BrowserSnapshot, error) {
 	if err != nil {
 		return BrowserSnapshot{}, err
@@ -264,12 +269,14 @@ func validateBrowserSnapshot(scope domain.Scope, snapshot BrowserSnapshot, err e
 	return snapshot, nil
 }
 
+// validateCurrentBrowserScope 在点击、填写或等待后重新抓取快照，防止页面导航越出授权主机。
 func validateCurrentBrowserScope(ctx context.Context, session BrowserSession, scope domain.Scope) error {
 	snapshot, err := session.Snapshot(ctx)
 	_, err = validateBrowserSnapshot(scope, snapshot, err)
 	return err
 }
 
+// appendBrowserToolEvent 记录不含秘密的浏览器工具事件，供实时日志和最简报告复用。
 func appendBrowserToolEvent(run RunContext, name string, data map[string]any) error {
 	if run.Events == nil {
 		return nil

@@ -1,5 +1,4 @@
-// Package entrypoint contains the shared Web server bootstrap used by the
-// production command and the compatibility command under cmd/src.
+// Package entrypoint 提供生产命令和 cmd/src 兼容命令共用的 Web 启动逻辑。
 package entrypoint
 
 import (
@@ -22,7 +21,7 @@ import (
 	srctools "github.com/ratt3n/Outis-Agent/src/tools"
 )
 
-// Options are the command-line options for the local Web server.
+// Options 是本地 Web 服务的命令行选项，包含模型默认值和可选 MCP 接入信息。
 type Options struct {
 	Address   string
 	DataDir   string
@@ -32,7 +31,7 @@ type Options struct {
 	MCP       []srctools.MCPConfig
 }
 
-// Parse parses the shared Web server command-line options.
+// Parse 解析共享的 Web 启动参数，并在返回前拒绝非回环监听地址。
 func Parse(args []string) (Options, error) {
 	set := flag.NewFlagSet("outis-agent", flag.ContinueOnError)
 	set.SetOutput(os.Stderr)
@@ -62,8 +61,7 @@ func Parse(args []string) (Options, error) {
 	}, nil
 }
 
-// Run starts the local Web server and blocks until its context is cancelled
-// or the server encounters an error.
+// Run 启动本地 Web 控制面并阻塞到上下文取消或服务出错；系统信号会被转换为服务器关闭。
 func Run(ctx context.Context, args []string) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -125,8 +123,7 @@ func Run(ctx context.Context, args []string) error {
 	return nil
 }
 
-// ModelSettingsOptions converts startup defaults into the settings store
-// options used by a new process.
+// ModelSettingsOptions 将启动参数转换为设置存储选项，供新进程建立稳定默认值。
 func ModelSettingsOptions(apiKeyEnv, baseURL, modelName string) settings.Options {
 	return settings.Options{
 		APIKeyEnv: strings.TrimSpace(apiKeyEnv),
@@ -137,7 +134,7 @@ func ModelSettingsOptions(apiKeyEnv, baseURL, modelName string) settings.Options
 	}
 }
 
-// DefaultDataDir returns the platform-specific local data directory.
+// DefaultDataDir 返回平台默认的本地数据目录，用于凭据、设置和报告文件。
 func DefaultDataDir() string {
 	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
 		return filepath.Join(dir, "authorized-src-agent")
@@ -145,8 +142,7 @@ func DefaultDataDir() string {
 	return filepath.Join(".", ".authorized-src-agent")
 }
 
-// ValidateListenAddress prevents the local control plane from being exposed
-// on a non-loopback interface without an authentication layer.
+// ValidateListenAddress 拒绝非回环监听地址，避免没有认证层的本地控制面暴露到网络。
 func ValidateListenAddress(address string) error {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
@@ -162,6 +158,7 @@ func ValidateListenAddress(address string) error {
 	return fmt.Errorf("listen address %q is not loopback; refusing to expose the local UI without authentication", address)
 }
 
+// configuredMCP 将命令行传入的单个 MCP 传输和工具 allowlist 组装成 provider 配置。
 func configuredMCP(sseURL, httpURL, stdioCommand, stdioArgs, toolList string) []srctools.MCPConfig {
 	if strings.TrimSpace(sseURL) == "" && strings.TrimSpace(httpURL) == "" && strings.TrimSpace(stdioCommand) == "" {
 		return nil

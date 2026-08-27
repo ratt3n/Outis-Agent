@@ -34,6 +34,7 @@ type Runtime struct {
 	checkpoints adk.CheckPointStore
 }
 
+// New 构造单 DeepAgent 运行时，固定顺序执行工具并接入可恢复 checkpoint。
 func New(ctx context.Context, cfg Config) (*Runtime, error) {
 	if cfg.ChatModel == nil {
 		return nil, fmt.Errorf("chat model is required")
@@ -74,6 +75,7 @@ func New(ctx context.Context, cfg Config) (*Runtime, error) {
 	}, nil
 }
 
+// Start 为一个新 Turn 启动流式 Agent；checkpointID 是后续认证或用户中断恢复的关联键。
 func (r *Runtime) Start(ctx context.Context, checkpointID, input string) (Stream, error) {
 	if r == nil || r.runner == nil {
 		return nil, fmt.Errorf("runtime is not configured")
@@ -84,6 +86,7 @@ func (r *Runtime) Start(ctx context.Context, checkpointID, input string) (Stream
 	return &agentStream{iter: r.runner.Run(ctx, []*schema.Message{schema.UserMessage(input)}, adk.WithCheckPointID(checkpointID))}, nil
 }
 
+// Resume 向指定中断注入控制面数据并继续同一 checkpoint，凭据本身只以引用形式传递。
 func (r *Runtime) Resume(ctx context.Context, checkpointID, interruptID string, data any) (Stream, error) {
 	if r == nil || r.runner == nil {
 		return nil, fmt.Errorf("runtime is not configured")
@@ -117,6 +120,7 @@ type agentStream struct {
 	pending *Event
 }
 
+// Next 将 Eino AgentEvent 转成控制面事件，并把中断事件排在同一批消息之前返回。
 func (s *agentStream) Next() (Event, bool) {
 	if s == nil || s.iter == nil {
 		return Event{}, false
@@ -163,6 +167,7 @@ func (s *agentStream) Next() (Event, bool) {
 	return Event{Role: string(output.Role), ToolName: output.ToolName, Content: output.Message.Content}, true
 }
 
+// consumeMessageStream 读取并拼接流式消息后关闭 reader，避免把半条消息交给控制面。
 func consumeMessageStream(stream *schema.StreamReader[*schema.Message]) (*schema.Message, error) {
 	if stream == nil {
 		return nil, fmt.Errorf("DeepAgent emitted a nil message stream")
@@ -191,6 +196,7 @@ func consumeMessageStream(stream *schema.StreamReader[*schema.Message]) (*schema
 	return message, nil
 }
 
+// authFromInterrupt 从 Eino 中断数据提取安全认证请求；无法识别时退化为普通用户输入提示。
 func authFromInterrupt(info *adk.InterruptInfo) *domain.AuthRequest {
 	if info == nil {
 		return nil
@@ -209,6 +215,7 @@ func authFromInterrupt(info *adk.InterruptInfo) *domain.AuthRequest {
 	return &domain.AuthRequest{Kind: "user_input", Message: "The agent is waiting for structured user input."}
 }
 
+// authRequestFromValue 兼容值和指针两种中断载荷，并复制结果避免修改 Eino 内部状态。
 func authRequestFromValue(value any) *domain.AuthRequest {
 	switch request := value.(type) {
 	case domain.AuthRequest:
@@ -230,10 +237,12 @@ type MemoryCheckpointStore struct {
 	data map[string][]byte
 }
 
+// NewMemoryCheckpointStore 创建进程内 checkpoint；适合本地演示，重启后不会保留中断状态。
 func NewMemoryCheckpointStore() *MemoryCheckpointStore {
 	return &MemoryCheckpointStore{data: make(map[string][]byte)}
 }
 
+// Get 读取 checkpoint 的副本，避免调用方修改存储中的恢复数据。
 func (s *MemoryCheckpointStore) Get(_ context.Context, checkpointID string) ([]byte, bool, error) {
 	if s == nil {
 		return nil, false, fmt.Errorf("checkpoint store is nil")
@@ -247,6 +256,7 @@ func (s *MemoryCheckpointStore) Get(_ context.Context, checkpointID string) ([]b
 	return append([]byte(nil), data...), true, nil
 }
 
+// Set 保存 checkpoint 数据的副本；空 ID 会被拒绝以避免不同 Run 互相覆盖。
 func (s *MemoryCheckpointStore) Set(_ context.Context, checkpointID string, data []byte) error {
 	if s == nil {
 		return fmt.Errorf("checkpoint store is nil")

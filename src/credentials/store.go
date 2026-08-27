@@ -19,22 +19,18 @@ type Store interface {
 	Resolve(identity domain.Identity, ref CredentialRef) (Credential, error)
 }
 
-// LatestStore is an optional extension used to reuse the most recently saved
-// credentials for an identity across runs.
+// LatestStore 是可选扩展，用于跨 Run 复用某个隔离身份最近保存的凭据引用。
 type LatestStore interface {
 	Store
 	Latest(identity domain.Identity) (CredentialRef, bool, error)
 }
 
-// RedactText removes secret material before a value is placed in an event,
-// report, or other user-visible channel. Empty values are intentionally
-// ignored so that redaction never changes unrelated text.
+// RedactText 在事件、报告等用户可见通道前移除密码和 Cookie；空秘密会被忽略以避免误伤普通文本。
 func RedactText(value string, credential Credential) string {
 	return RedactSecrets(value, credential.Password, credential.CookieHeader)
 }
 
-// RedactSecrets replaces each non-empty secret with a stable marker before a
-// value is exposed through an event, report, error, or other user-visible path.
+// RedactSecrets 在值离开受控边界前用稳定标记替换每个非空秘密，避免日志和错误消息泄露原文。
 func RedactSecrets(value string, secrets ...string) string {
 	for _, secret := range secrets {
 		if strings.TrimSpace(secret) != "" {
