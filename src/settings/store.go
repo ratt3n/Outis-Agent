@@ -1,4 +1,4 @@
-// Package settings stores the local model configuration used by new runs.
+// Package settings 保存新 Run 使用的本地模型配置。
 package settings
 
 import (
@@ -16,29 +16,27 @@ const (
 	defaultModelName = "openai/gpt-4o-mini"
 )
 
-// ModelSettings contains the private, effective model configuration. APIKey
-// must never be serialized into a public response or an event.
+// ModelSettings 保存私有且生效的模型配置；APIKey 绝不能序列化到公开响应或事件中。
 type ModelSettings struct {
 	APIKey    string `json:"api_key,omitempty"`
 	BaseURL   string `json:"base_url,omitempty"`
 	ModelName string `json:"model,omitempty"`
 }
 
-// Options controls defaults used when the settings file is absent or partial.
+// Options 控制设置文件缺失或字段不完整时使用的默认值。
 type Options struct {
 	Defaults  ModelSettings
 	APIKeyEnv string
 }
 
-// Update is the Web-configurable model settings patch. An empty APIKey keeps
-// the existing persisted key so a blank password-style field cannot erase it.
+// Update 是 Web 可配置的模型设置补丁；空 APIKey 保留已保存的 key，避免空表单误删密钥。
 type Update struct {
 	APIKey    string
 	BaseURL   string
 	ModelName string
 }
 
-// PublicSettings is safe to return from the Web API.
+// PublicSettings 可安全返回给 Web API，不包含 API key 原文。
 type PublicSettings struct {
 	APIKeyConfigured bool   `json:"api_key_configured"`
 	APIKeySource     string `json:"api_key_source"`
@@ -46,7 +44,7 @@ type PublicSettings struct {
 	ModelName        string `json:"model"`
 }
 
-// Store is the model settings boundary shared by the app and Web layers.
+// Store 是 app 与 Web 层共享的模型设置边界。
 type Store interface {
 	Snapshot() (ModelSettings, error)
 	Update(Update) error
@@ -61,8 +59,7 @@ type FileStore struct {
 	apiKeyEnv string
 }
 
-// NewFileStore opens a local settings file. A missing file is valid and uses
-// the supplied defaults until the first Web update persists it.
+// NewFileStore 打开本地模型设置；文件缺失时先使用默认值，首次 Web 更新再持久化。
 func NewFileStore(path string, options Options) (*FileStore, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -85,6 +82,7 @@ func NewFileStore(path string, options Options) (*FileStore, error) {
 	return store, nil
 }
 
+// Snapshot 返回当前模型设置，并在持久化 key 为空时从指定环境变量补取 API key。
 func (s *FileStore) Snapshot() (ModelSettings, error) {
 	if s == nil {
 		return ModelSettings{}, fmt.Errorf("settings store is nil")
@@ -99,6 +97,7 @@ func (s *FileStore) Snapshot() (ModelSettings, error) {
 	return settings, nil
 }
 
+// Update 应用 Web 配置并原子落盘；空 API key 保留已有值，避免表单清空密钥。
 func (s *FileStore) Update(update Update) error {
 	if s == nil {
 		return fmt.Errorf("settings store is nil")
@@ -124,6 +123,7 @@ func (s *FileStore) Update(update Update) error {
 	return nil
 }
 
+// Public 返回不含 API key 原文的状态摘要，供 UI 展示来源和是否已配置。
 func (s *FileStore) Public() (PublicSettings, error) {
 	if s == nil {
 		return PublicSettings{}, fmt.Errorf("settings store is nil")
@@ -145,6 +145,7 @@ func (s *FileStore) Public() (PublicSettings, error) {
 	return public, nil
 }
 
+// load 读取模型设置并应用默认值；权限不安全或未知字段会阻止启动。
 func (s *FileStore) load() error {
 	info, statErr := os.Stat(s.path)
 	if statErr == nil {
@@ -183,6 +184,7 @@ func (s *FileStore) load() error {
 	return nil
 }
 
+// persist 以 0600 临时文件同步并原子替换模型设置，避免 API key 写入半成品文件。
 func persist(path string, settings ModelSettings) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create settings store directory: %w", err)
@@ -221,6 +223,7 @@ func persist(path string, settings ModelSettings) error {
 	return nil
 }
 
+// normalizeSettings 清理用户输入并补齐 base URL、模型名默认值，保持运行时配置完整。
 func normalizeSettings(settings ModelSettings) ModelSettings {
 	settings.APIKey = strings.TrimSpace(settings.APIKey)
 	settings.BaseURL = strings.TrimSpace(settings.BaseURL)

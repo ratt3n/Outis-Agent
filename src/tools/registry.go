@@ -19,6 +19,7 @@ type RunContext struct {
 	Events              domain.EventSink
 }
 
+// credentialReference 读取当前最新的凭据引用；动态来源用于认证暂停后复用刚保存的凭据。
 func (r RunContext) credentialReference() credentials.CredentialRef {
 	if r.CredentialRefSource != nil {
 		return r.CredentialRefSource()
@@ -26,6 +27,7 @@ func (r RunContext) credentialReference() credentials.CredentialRef {
 	return r.CredentialRef
 }
 
+// validate 校验工具调用所需的 Run、身份和精确目标上下文，避免 provider 在无范围时运行。
 func (r RunContext) validate() error {
 	if r.RunID == "" {
 		return fmt.Errorf("run_id is required")
@@ -47,10 +49,12 @@ type Registry struct {
 	providers []Provider
 }
 
+// NewRegistry 创建 provider 注册表，并复制 provider 列表以避免调用方后续修改配置。
 func NewRegistry(providers ...Provider) *Registry {
 	return &Registry{providers: append([]Provider(nil), providers...)}
 }
 
+// Tools 汇总各 provider 的 Eino 工具并拒绝重名，保证 Agent 得到确定且可审计的工具集合。
 func (r *Registry) Tools(ctx context.Context, run RunContext) ([]tool.BaseTool, error) {
 	if r == nil {
 		return nil, fmt.Errorf("tool registry is nil")

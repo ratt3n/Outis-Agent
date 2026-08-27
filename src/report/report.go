@@ -17,6 +17,7 @@ type Document struct {
 	GeneratedAt time.Time      `json:"generated_at"`
 }
 
+// NewDocument 组合 Run 与事件快照生成最简报告文档，并补齐缺失的更新时间。
 func NewDocument(run domain.Run, events []domain.Event) Document {
 	if run.UpdatedAt.IsZero() {
 		run.UpdatedAt = time.Now().UTC()
@@ -28,6 +29,7 @@ func NewDocument(run domain.Run, events []domain.Event) Document {
 	}
 }
 
+// WriteJSON 将报告写为可复核的 JSON 文件；目录和文件均按本地私有数据处理。
 func WriteJSON(path string, document Document) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("report path is required")
@@ -45,6 +47,7 @@ func WriteJSON(path string, document Document) error {
 	return nil
 }
 
+// WriteMarkdown 将报告写为便于人工审阅的 Markdown 文件，内容只来自已脱敏事件快照。
 func WriteMarkdown(path string, document Document) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("report path is required")
@@ -53,6 +56,7 @@ func WriteMarkdown(path string, document Document) error {
 	return writeFile(path, []byte(content))
 }
 
+// renderMarkdown 把运行状态、候选摘要和截断后的事件消息渲染成最小审阅报告。
 func renderMarkdown(document Document) string {
 	run := document.Run
 	var builder strings.Builder
@@ -99,6 +103,7 @@ func renderMarkdown(document Document) string {
 	return builder.String()
 }
 
+// writeFile 以 0600 临时文件原子替换报告，避免实时运行中产生不可读的半文件。
 func writeFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create report directory: %w", err)

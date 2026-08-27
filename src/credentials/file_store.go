@@ -32,6 +32,7 @@ type fileData struct {
 	Latest  map[string]CredentialRef `json:"latest,omitempty"`
 }
 
+// NewFileStore 打开凭据文件并恢复最近引用；文件缺失时创建空存储，后续 Save 才落盘。
 func NewFileStore(path string) (*FileStore, error) {
 	if path == "" {
 		return nil, fmt.Errorf("credential store path is required")
@@ -43,6 +44,7 @@ func NewFileStore(path string) (*FileStore, error) {
 	return store, nil
 }
 
+// Save 为身份保存账号密码或原始 Cookie，并返回不含秘密的随机引用；写盘失败会回滚内存记录。
 func (s *FileStore) Save(identity domain.Identity, credential Credential) (CredentialRef, error) {
 	if s == nil {
 		return "", fmt.Errorf("credential store is nil")
@@ -72,6 +74,7 @@ func (s *FileStore) Save(identity domain.Identity, credential Credential) (Crede
 	return ref, nil
 }
 
+// Latest 返回身份最近一次成功保存的凭据引用，不返回凭据内容以保持控制面最小暴露。
 func (s *FileStore) Latest(identity domain.Identity) (CredentialRef, bool, error) {
 	if s == nil {
 		return "", false, fmt.Errorf("credential store is nil")
@@ -92,6 +95,7 @@ func (s *FileStore) Latest(identity domain.Identity) (CredentialRef, bool, error
 	return ref, true, nil
 }
 
+// Resolve 按身份和不透明引用读取凭据，拒绝跨身份解析以维护 account_a/account_b 隔离。
 func (s *FileStore) Resolve(identity domain.Identity, ref CredentialRef) (Credential, error) {
 	if s == nil {
 		return Credential{}, fmt.Errorf("credential store is nil")
@@ -114,6 +118,7 @@ func (s *FileStore) Resolve(identity domain.Identity, ref CredentialRef) (Creden
 	return record.Credential, nil
 }
 
+// load 读取并校验私有凭据文件；权限不安全或 JSON 损坏时拒绝启动而不是降级运行。
 func (s *FileStore) load() error {
 	info, statErr := os.Stat(s.path)
 	if statErr == nil {
@@ -152,6 +157,7 @@ func (s *FileStore) load() error {
 	return nil
 }
 
+// persistLocked 在持锁期间以 0600 临时文件原子替换凭据库，避免并发写入产生半文件。
 func (s *FileStore) persistLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return fmt.Errorf("create credential store directory: %w", err)
@@ -186,6 +192,7 @@ func (s *FileStore) persistLocked() error {
 	return nil
 }
 
+// newRef 生成不可预测的凭据引用；引用可持久化但不包含账号、密码或 Cookie 内容。
 func newRef() (CredentialRef, error) {
 	var bytes [16]byte
 	if _, err := rand.Read(bytes[:]); err != nil {

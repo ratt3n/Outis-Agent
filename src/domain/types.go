@@ -14,6 +14,7 @@ const (
 	IdentityAccountB  Identity = "account_b"
 )
 
+// ParseIdentity 将外部输入限制为匿名、account_a 或 account_b，避免创建未配置 profile 的 Run。
 func ParseIdentity(value string) (Identity, error) {
 	identity := Identity(strings.TrimSpace(value))
 	switch identity {
@@ -24,6 +25,7 @@ func ParseIdentity(value string) (Identity, error) {
 	}
 }
 
+// Valid 判断身份是否属于当前版本明确支持的三种隔离 profile。
 func (i Identity) Valid() bool {
 	_, err := ParseIdentity(string(i))
 	return err == nil
@@ -39,6 +41,7 @@ const (
 	RunCanceled  RunState = "canceled"
 )
 
+// TransitionRun 校验 Run 的生命周期跃迁，拒绝从终态或未启动状态直接跳到其他状态。
 func TransitionRun(from, to RunState) error {
 	valid := false
 	switch from {
@@ -66,6 +69,7 @@ type Run struct {
 	CheckpointID  string          `json:"-"`
 }
 
+// Validate 校验 Run 的公开标识、精确目标、身份和内层 Turn 状态，防止无效状态进入控制面。
 func (r Run) Validate() error {
 	if strings.TrimSpace(r.ID) == "" {
 		return fmt.Errorf("run id is required")
@@ -111,6 +115,7 @@ const (
 	TurnCanceled    TurnState = "canceled"
 )
 
+// TransitionTurn 校验 Turn 的运行、中断和终态跃迁，保证认证暂停可以恢复但不能绕过终态。
 func TransitionTurn(from, to TurnState) error {
 	valid := false
 	switch from {
@@ -139,6 +144,7 @@ const (
 	CandidateOutOfScope     CandidateStatus = "out_of_scope"
 )
 
+// Valid 判断候选结果状态是否在最简报告契约允许的集合内。
 func (s CandidateStatus) Valid() bool {
 	switch s {
 	case CandidateObserved, Candidate, CandidateAwaitingReview, CandidateConfirmed, CandidateRejected, CandidateOutOfScope:
@@ -165,8 +171,7 @@ const (
 	AuthMethodManual   AuthMethod = "manual_login"
 )
 
-// AuthRequest is safe to expose to the model and UI. It deliberately contains
-// no credential material; secrets are submitted through the control plane.
+// AuthRequest 可安全暴露给模型和 UI；结构中不包含凭据原文，秘密必须通过控制面提交。
 type AuthRequest struct {
 	Kind     string       `json:"kind"`
 	URL      string       `json:"url,omitempty"`
@@ -175,9 +180,7 @@ type AuthRequest struct {
 	Methods  []AuthMethod `json:"methods"`
 }
 
-// AuthResume is the only value the control plane sends back to a paused tool.
-// It carries an opaque credential reference, never the credential itself, and
-// distinguishes manual browser login from an automatic credential login.
+// AuthResume 是控制面返回给暂停工具的唯一载荷；它只携带不透明凭据引用，并区分手动与自动登录。
 type AuthResume struct {
 	CredentialRef string `json:"credential_ref,omitempty"`
 	ManualLogin   bool   `json:"manual_login,omitempty"`

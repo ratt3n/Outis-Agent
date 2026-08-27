@@ -22,6 +22,7 @@ type Server struct {
 	modelSettings settings.Store
 }
 
+// NewServer 创建 Web 路由；模型设置存储可选，缺失时只禁用设置接口而不影响健康检查。
 func NewServer(controller *control.Controller, stores ...settings.Store) *Server {
 	var modelSettings settings.Store
 	if len(stores) > 0 {
@@ -30,6 +31,7 @@ func NewServer(controller *control.Controller, stores ...settings.Store) *Server
 	return &Server{controller: controller, modelSettings: modelSettings}
 }
 
+// Handler 返回包含健康检查、设置、Run 控制、SSE 事件和静态页面的本地 HTTP 处理器。
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.handleHealth)
@@ -46,6 +48,7 @@ type updateSettingsRequest struct {
 	ModelName string `json:"model"`
 }
 
+// handleSettings 读取或更新模型配置；响应只返回 API key 是否配置及其来源，不返回原文。
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if s == nil || s.modelSettings == nil {
 		writeError(w, http.StatusServiceUnavailable, "model settings are not configured")
@@ -84,6 +87,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleHealth 提供无副作用的本地存活检查，并限制为 GET 请求。
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w)
@@ -97,6 +101,7 @@ type createRunRequest struct {
 	Identity   domain.Identity `json:"identity"`
 }
 
+// handleRuns 创建一个精确目标和隔离身份的 Run，并返回控制面生成的关联 ID。
 func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -115,6 +120,7 @@ func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, run)
 }
 
+// handleRun 分发指定 Run 的查询、启动、认证恢复、用户输入、事件订阅和停止操作。
 func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/runs/"), "/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
@@ -183,6 +189,7 @@ type startRequest struct {
 	Input string `json:"input"`
 }
 
+// handleStart 校验初始任务并异步启动 Run，立即返回当前生命周期状态。
 func (s *Server) handleStart(w http.ResponseWriter, r *http.Request, runID string) {
 	var input startRequest
 	if err := readJSON(r, &input); err != nil {
@@ -205,6 +212,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request, runID strin
 	writeJSON(w, http.StatusAccepted, run)
 }
 
+// handleAuth 接收密码、原始 Cookie 或手动登录决定，并把输入交给控制面按需持久化和恢复。
 func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request, runID string) {
 	var input control.AuthInput
 	if err := readJSON(r, &input); err != nil {
@@ -231,6 +239,7 @@ type inputRequest struct {
 	Input string `json:"input"`
 }
 
+// handleInput 提交非认证中断所需的有限文本，避免 UI 直接触碰 Agent 内部状态。
 func (s *Server) handleInput(w http.ResponseWriter, r *http.Request, runID string) {
 	var input inputRequest
 	if err := readJSON(r, &input); err != nil {
@@ -253,6 +262,7 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request, runID strin
 	writeJSON(w, http.StatusAccepted, run)
 }
 
+// handleEvents 先重放历史事件再订阅实时事件，并通过 Last-Event-ID 支持断线续传。
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, runID string) {
 	channel, cancel, err := s.controller.Subscribe(runID)
 	if err != nil {
@@ -298,6 +308,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, runID stri
 	}
 }
 
+// writeSSE 将单个已脱敏事件编码为 SSE 帧并立即刷新，供本地 UI 实时展示。
 func writeSSE(w http.ResponseWriter, flusher http.Flusher, event domain.Event) error {
 	data, err := json.Marshal(event)
 	if err != nil {
@@ -308,6 +319,7 @@ func writeSSE(w http.ResponseWriter, flusher http.Flusher, event domain.Event) e
 	return nil
 }
 
+// parseLastEventID 从请求头或查询参数读取断线续传序列号，非法值按零处理。
 func parseLastEventID(r *http.Request) uint64 {
 	value := strings.TrimSpace(r.Header.Get("Last-Event-ID"))
 	if value == "" {
@@ -317,6 +329,7 @@ func parseLastEventID(r *http.Request) uint64 {
 	return parsed
 }
 
+// handleIndex 返回嵌入的本地 UI，其他路径交由 API 路由或 404 处理。
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet || r.URL.Path != "/" {
 		writeError(w, http.StatusNotFound, "not found")
@@ -331,6 +344,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// readJSON 限制请求体大小并拒绝未知字段，避免控制面接受未审计的输入结构。
 func readJSON(r *http.Request, target any) error {
 	defer r.Body.Close()
 	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
@@ -341,16 +355,19 @@ func readJSON(r *http.Request, target any) error {
 	return nil
 }
 
+// writeJSON 统一写入 JSON 响应头和状态码，调用方无需重复处理编码错误。
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+// writeError 以稳定 JSON 形状返回 HTTP 错误，消息应已在控制面完成脱敏。
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
 }
 
+// methodNotAllowed 返回统一的 405 响应，避免各路由自行拼接错误格式。
 func methodNotAllowed(w http.ResponseWriter) {
 	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 }
